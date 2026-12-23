@@ -1,0 +1,123 @@
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.EntityFrameworkCore;
+using TubeMes.Api;
+using TubeMes.Api.Data;
+using TubeMes.Domain;
+
+var builder = WebApplication.CreateBuilder(args);
+
+var connectionString = builder.Configuration.GetConnectionString("Mes")
+    ?? throw new InvalidOperationException("ConnectionStrings:Mes is not set (env ConnectionStrings__Mes).");
+builder.Services.AddDbContext<MesDb>(o => o.UseNpgsql(connectionString).UseSnakeCaseNamingConvention());
+builder.Services.Configure<ApiKeyOptions>(builder.Configuration.GetSection("Mes:Keys"));
+builder.Services.Configure<ChangeOptions>(builder.Configuration.GetSection("Mes:Changes"));
+builder.Services.Configure<JsonOptions>(o =>
+{
+    var shared = Json.Options;
+    o.SerializerOptions.PropertyNamingPolicy = shared.PropertyNamingPolicy;
+    o.SerializerOptions.Encoder = shared.Encoder;
+    foreach (var c in shared.Converters) o.SerializerOptions.Converters.Add(c);
+});
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<KeyGuard>();
+builder.Services.AddScoped<PlantClock>();
+builder.Services.AddScoped<Queries>();
+builder.Services.AddScoped<ChangeService>();
+builder.Services.AddScoped<IngestService>();
+
+var app = builder.Build();
+
+await Database.EnsureCreatedWithRetryAsync(app.Services, app.Logger);
+
+// Every error leaves as the same JSON shape (see Errors.cs).
+app.Use(async (ctx, next) =>
+{
+    try { await next(); }
+    catch (ApiException ex)
+    {
+        ctx.Response.StatusCode = ex.Status;
+        await ctx.Response.WriteAsJsonAsync(ex.Error, Json.Options);
+    }
+    catch (BadHttpRequestException ex)
+    {
+        ctx.Response.StatusCode = 400;
+        await ctx.Response.WriteAsJsonAsync(new ApiError("BAD_REQUEST", ex.Message, Hint: "Check parameter names and types."), Json.Options);
+    }
+    catch (Exception ex) when (!ctx.Response.HasStarted)
+    {
+        app.Logger.LogError(ex, "Unhandled error");
+        ctx.Response.StatusCode = 500;
+        await ctx.Response.WriteAsJsonAsync(new ApiError("INTERNAL_ERROR", "Unexpected server error."), Json.Options);
+    }
+});
+
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+
+var api = app.MapGroup("/api");
+
+// ---- reads (no key: the data is fictional and read-only) ----
+api.MapGet("/clock", async (PlantClock c, CancellationToken ct) => Results.Ok(PlantClock.Describe(await c.GetAsync(ct))));
+api.MapGet("/machines", async (string? machine_code, Queries q, CancellationToken ct) => Results.Ok(await q.MachineStatusAsync(machine_code, ct)));
+api.MapGet("/orders", async (string? status, int? limit, Queries q, CancellationToken ct) => Results.Ok(await q.OrdersAsync(status, limit, ct)));
+api.MapGet("/oee", async (string? machine_code, string? from, string? to, string? granularity, Queries q, CancellationToken ct)
+    => Results.Ok(await q.OeeAsync(machine_code, from, to, granularity, ct)));
+api.MapGet("/downtime/top-causes", async (string? machine_code, string? from, string? to, int? top, bool? include_planned, Queries q, CancellationToken ct)
+    => Results.Ok(await q.TopCausesAsync(machine_code, from, to, top, include_planned ?? false, ct)));
+api.MapGet("/downtime/events", async (string? machine_code, string? from, string? to, bool? unclassified_only, int? limit, Queries q, CancellationToken ct)
+    => Results.Ok(await q.DowntimeEventsAsync(machine_code, from, to, unclassified_only ?? false, limit, ct)));
+api.MapGet("/downtime/reasons", async (string? machine_code, Queries q, CancellationToken ct) => Results.Ok(await q.ReasonsAsync(machine_code, ct)));
+api.MapGet("/changes", async (string? status, int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.ListAsync(status, limit, ct)));
+api.MapGet("/changes/{id:guid}", async (Guid id, ChangeService s, CancellationToken ct) => Results.Ok(await s.GetAsync(id, ct)));
+api.MapGet("/audit", async (int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.AuditAsync(limit, ct)));
+
+// ---- step 1: propose (mcp key) ----
+api.MapPost("/changes/downtime-reason", async (DowntimeReasonProposal body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
+    => Results.Json(await s.ProposeDowntimeReasonAsync(body, g.Require(ctx, Role.Mcp), ct), Json.Options, statusCode: 201));
+api.MapPost("/changes/order-priority", async (OrderPriorityProposal body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
+    => Results.Json(await s.ProposeOrderPriorityAsync(body, g.Require(ctx, Role.Mcp), ct), Json.Options, statusCode: 201));
+
+// ---- human decision (approver key only) ----
+api.MapPost("/changes/{id:guid}/approve", async (Guid id, Decision? body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
+    => Results.Ok(await s.DecideAsync(id, true, body ?? new Decision(null), g.Require(ctx, Role.Approver), ct)));
+api.MapPost("/changes/{id:guid}/reject", async (Guid id, Decision? body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
+    => Results.Ok(await s.DecideAsync(id, false, body ?? new Decision(null), g.Require(ctx, Role.Approver), ct)));
+
+// ---- step 2: apply (mcp key) ----
+api.MapPost("/changes/{id:guid}/apply", async (Guid id, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
+    => Results.Ok(await s.ApplyAsync(id, g.Require(ctx, Role.Mcp), ct)));
+
+// ---- simulator ingest (ingest key) ----
+api.MapPost("/ingest", async (HttpContext ctx, KeyGuard g, IngestService s, CancellationToken ct) =>
+{
+    var actor = g.Require(ctx, Role.Ingest);
+    var ds = await ctx.Request.ReadFromJsonAsync<SimulationDataset>(Json.Options, ct)
+        ?? throw ApiException.BadRequest("INVALID_DATASET", "Empty body.");
+    return Results.Ok(await s.IngestAsync(ds, actor, ct));
+});
+
+app.Run();
+
+
+static class Database
+{
+    public static async Task EnsureCreatedWithRetryAsync(IServiceProvider services, ILogger logger)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var scope = services.CreateScope();
+                await scope.ServiceProvider.GetRequiredService<MesDb>().Database.EnsureCreatedAsync();
+                return;
+            }
+            catch (Exception ex) when (attempt < 30)
+            {
+                logger.LogWarning("Database not ready (attempt {Attempt}): {Message}", attempt, ex.Message);
+                await Task.Delay(TimeSpan.FromSeconds(2));
+            }
+        }
+    }
+}
