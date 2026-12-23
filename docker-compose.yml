@@ -1,0 +1,49 @@
+# docker compose up --build   ->  dashboard http://localhost:8080 , MCP endpoint http://localhost:5100/mcp
+# The keys below are local demo defaults, not secrets. Override them in a .env file (see .env.example).
+name: mes-mcp
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: mes
+      POSTGRES_USER: mes
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-dev-password}
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mes -d mes"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  api:
+    build: { context: ., target: api }
+    image: mes-mcp-api:local
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Mes: Host=db;Database=mes;Username=mes;Password=${POSTGRES_PASSWORD:-local-dev-password}
+      Mes__Keys__Mcp: ${MES_MCP_KEY:-local-mcp-key}
+      Mes__Keys__Approver: ${MES_APPROVER_KEY:-local-approver-key}
+      Mes__Keys__Ingest: ${MES_INGEST_KEY:-local-ingest-key}
+      Mes__Changes__PublicUrl: http://localhost:8080
+    ports: ["8080:8080"]
+
+  simulator:
+    build: { context: ., target: simulator }
+    image: mes-mcp-simulator:local
+    depends_on: [api]
+    restart: "no"
+    environment:
+      MES_API_URL: http://api:8080
+      MES_INGEST_KEY: ${MES_INGEST_KEY:-local-ingest-key}
+      SIM_SEED: ${SIM_SEED:-42}
+
+  mcp:
+    build: { context: ., target: mcp }
+    image: mes-mcp-mcp:local
+    depends_on: [api]
+    environment:
+      Mes__ApiUrl: http://api:8080
+      Mes__ApiKey: ${MES_MCP_KEY:-local-mcp-key}
+    ports: ["5100:8080"]

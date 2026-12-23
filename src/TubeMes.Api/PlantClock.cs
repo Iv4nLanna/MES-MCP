@@ -19,6 +19,7 @@ public sealed class PlantClock(MesDb db)
         return new
         {
             plant = p.Name,
+            seed = p.Seed,
             now,
             timezone = "UTC",
             history_start = p.HistoryStart,

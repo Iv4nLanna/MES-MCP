@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MES-MCP · Demo Tube Mill</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◧</span>
+      <div>
+        <h1>Demo Tube Mill <span class="muted">· MES</span></h1>
+        <p class="sub">Fictional plant. Every number on this page is simulated (seed <span id="seed">-</span>).</p>
+      </div>
+    </div>
+    <div class="clock" title="The plant clock is fixed so every answer is reproducible">
+      <span class="label">Plant clock (UTC)</span>
+      <span id="clock" class="value">-</span>
+      <span id="shift" class="chip">-</span>
+    </div>
+  </header>
+
+  <main>
+    <section aria-labelledby="line-h">
+      <h2 id="line-h">Line status</h2>
+      <div id="line" class="line"></div>
+    </section>
+
+    <section aria-labelledby="kpi-h">
+      <h2 id="kpi-h">OEE yesterday <span class="muted" id="kpi-day"></span></h2>
+      <div id="kpis" class="kpis"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card" aria-labelledby="trend-h">
+        <h2 id="trend-h">Daily OEE, last 14 days</h2>
+        <div id="legend" class="legend"></div>
+        <div id="trend" class="chart"></div>
+        <details><summary>Table view</summary><div id="trend-table"></div></details>
+      </section>
+      <section class="card" aria-labelledby="pareto-h">
+        <h2 id="pareto-h">Top unplanned stop causes, yesterday</h2>
+        <div id="pareto-filter" class="filters" role="group" aria-label="Machine filter"></div>
+        <div id="pareto" class="chart"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="heat-h">
+      <h2 id="heat-h">Hourly OEE, yesterday <span class="muted">darker = higher OEE</span></h2>
+      <div id="heat" class="chart"></div>
+    </section>
+
+    <div class="grid2">
+      <section class="card" aria-labelledby="queue-h">
+        <h2 id="queue-h">Order queue</h2>
+        <div id="queue"></div>
+      </section>
+      <section class="card" id="approvals" aria-labelledby="appr-h">
+        <h2 id="appr-h">Changes waiting for a human <span id="pending-count" class="chip">0</span></h2>
+        <p class="muted small">The AI can only <em>propose</em> changes. They run after you approve here, with the approver key. The MCP server never has this key.</p>
+        <form id="approver" class="approver" autocomplete="off">
+          <label>Your name <input id="appr-name" value="supervisor" maxlength="60"></label>
+          <label>Approver key <input id="appr-key" type="password" placeholder="local-approver-key"></label>
+        </form>
+        <div id="pending"></div>
+      </section>
+    </div>
+
+    <section class="card" aria-labelledby="audit-h">
+      <h2 id="audit-h">Audit log <span class="muted">who, when, before → after</span></h2>
+      <div id="audit"></div>
+    </section>
+  </main>
+
+  <footer>MES-MCP · portfolio project · fictional data · <a href="/api/clock">API</a> · MCP endpoint on port 5100 at /mcp</footer>
+  <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <script src="app.js"></script>
+</body>
+</html>

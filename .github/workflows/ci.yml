@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore
+      - run: dotnet build --no-restore -c Release
+      - name: Unit tests
+        run: dotnet test tests/TubeMes.UnitTests --no-build -c Release --logger "trx;LogFileName=unit.trx" --results-directory TestResults
+      - name: Integration tests (PostgreSQL via Testcontainers)
+        run: dotnet test tests/TubeMes.IntegrationTests --no-build -c Release --logger "trx;LogFileName=integration.trx" --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: TestResults
+
+  compose:
+    name: docker compose up from scratch
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build and start the stack
+        run: docker compose up -d --build
+      - name: Smoke test
+        run: ./scripts/smoke-test.sh
+      - name: Logs
+        if: always()
+        run: docker compose logs --no-color
+      - if: always()
+        run: docker compose down -v
