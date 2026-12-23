@@ -11,7 +11,8 @@ const OUT = process.env.OUT ?? "docs/images";
 const assert = (cond, msg) => { if (!cond) { throw new Error("CHECK FAILED: " + msg); } console.log("ok -", msg); };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
+// Reduced motion keeps screenshots deterministic; the motion itself is checked on a second page at the end.
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", reducedMotion: "reduce" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
@@ -79,6 +80,7 @@ assert(proposal.status === 201, "proposal accepted by the MES");
 const change = await proposal.json();
 await page.waitForSelector("#flag-approvals:not([hidden])", { timeout: 10000 });
 assert(await page.locator("#flag-approvals").textContent() === "1", "Approvals tab shows the pending count");
+assert((await page.locator(".kpi[data-key=pending]").getAttribute("class")).includes("bump"), "the pending KPI flashes when the proposal arrives");
 await tab("approvals");
 await page.waitForSelector(`.change[data-id="${change.change_id}"]`, { timeout: 10000 });
 assert(true, "pending change shows up on the dashboard");
@@ -143,8 +145,23 @@ await page.reload({ waitUntil: "networkidle" }); await page.waitForSelector("bod
 assert(await page.evaluate(() => document.documentElement.dataset.theme) === "light", "light theme survives a reload");
 await page.locator("#theme").click();
 
+// Motion: counters count up on first paint, charts draw in, and reduced motion shows final values at once.
+const moving = await browser.newPage({ viewport: { width: 1280, height: 800 }, colorScheme: "dark" });
+await moving.goto(BASE + "/#line"); await moving.waitForSelector("body[data-ready=true]");
+const early = await moving.locator(".kpi[data-key=good] .v").textContent();
+await moving.waitForTimeout(1600);
+const final = await moving.locator(".kpi[data-key=good] .v").textContent();
+assert(early !== final && Number(early.replace(/,/g, "")) < Number(final.replace(/,/g, "")), `KPI counts up on first paint (${early} → ${final})`);
+assert(await moving.evaluate(() => getComputedStyle(document.querySelector("#gantt .sweep")).animationName) === "sweep", "Gantt sweeps in");
+await moving.locator(".tabs [data-tab=quality]").click();
+assert(await moving.evaluate(() => getComputedStyle(document.querySelector("#spc polyline.draw")).animationName) === "draw", "SPC line draws in when its tab opens");
+assert(await moving.locator("#spc .halo").count() >= 2, "SPC violations get a pulsing halo");
+assert(await page.evaluate(() => getComputedStyle(document.querySelector("#gantt .sweep")).animationName) === "none", "reduced motion turns the animations off");
+assert(await page.evaluate(() => [...document.querySelectorAll(".draw")].every((l) => getComputedStyle(l).strokeDashoffset === "0px" || getComputedStyle(l).strokeDashoffset === "0")), "with reduced motion the SPC line and sparklines are fully drawn");
+await moving.close();
+
 // Narrow screen.
-const mobile = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
+const mobile = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", reducedMotion: "reduce" });
 await mobile.goto(BASE, { waitUntil: "networkidle" });
 await mobile.waitForSelector("body[data-ready=true]");
 for (const name of ["line", "performance", "quality", "approvals"]) {

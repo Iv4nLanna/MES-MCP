@@ -20,7 +20,32 @@ const t = (iso) => (iso ? iso.replace("T", " ").slice(0, 16) : "-");
 const DASH = { headers: { "X-Dashboard": "1" } }; // marks polling reads so tracing can leave them out
 const get = async (url) => { const r = await fetch(url, DASH); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
 const isoZ = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
-let clock, paretoMachine = "", lineState, pendingCount = 0;
+let clock, paretoMachine = "", lineState, pendingCount = 0, kpiPrev;
+
+// ---------- motion helpers ----------
+// Motion is used for meaning: values count up when they first appear, charts draw in when a tab opens,
+// a changed KPI flashes once, and only abnormal states keep moving (pulse). Off when the OS asks for less motion.
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Polling re-renders only when the HTML really changed, so running animations (belts, pulses) never restart.
+function setHtml(el, html) { if (el._html === html) return false; el._html = html; el.innerHTML = html; return true; }
+const num = (v, dec = 0) => Number(v).toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+// <span data-count="79.3" data-dec="1" data-suffix="%">79.3%</span> counts up from 0 the first time it is visible.
+function countUp(el) {
+  const to = +el.dataset.count, dec = +(el.dataset.dec || 0), suf = el.dataset.suffix || "";
+  el.dataset.counted = "1";
+  if (REDUCED || !isFinite(to)) return;
+  const t0 = performance.now(), dur = +(el.dataset.dur || 1100);
+  const tick = (now) => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = num(to * e, dec) + suf;
+    if (k < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function animateCounts(root = document) {
+  root.querySelectorAll("[data-count]:not([data-counted])").forEach((el) => { if (el.getClientRects().length > 0) countUp(el); });
+}
+const counter = (v, dec = 0, suf = "", tag = "span") => `<${tag} data-count="${v}" data-dec="${dec}" data-suffix="${suf}">${num(v, dec)}${suf}</${tag}>`;
 
 const tip = $("tooltip");
 function showTip(e, html) { tip.innerHTML = html; tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - 270) + "px"; tip.style.top = e.clientY + 14 + "px"; }
@@ -31,8 +56,8 @@ function ring(value) {
   return `<svg class="ring" viewBox="0 0 84 84" role="img" aria-label="OEE today ${pct(value)}">
     <circle class="track" cx="42" cy="42" r="${r}" fill="none" stroke-width="7"/>
     <circle class="arc" cx="42" cy="42" r="${r}" fill="none" stroke-width="7" stroke-linecap="round"
-      stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/>
-    <text class="val" x="42" y="44" text-anchor="middle">${value == null ? "–" : Math.round(v * 100) + "%"}</text>
+      stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" data-dash="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/>
+    <text class="val" x="42" y="44" text-anchor="middle">${value == null ? "–" : counter(Math.round(v * 100), 0, "%", "tspan")}</text>
     <text class="cap" x="42" y="56" text-anchor="middle">OEE today</text></svg>`;
 }
 
@@ -66,7 +91,15 @@ async function renderLine() {
         </div></div>${alert}</article>`;
   });
   const belt = (i) => `<div class="belt ${s.machines.find((x) => x.machine_code === ORDER[i]).state === "STOPPED" ? "halt" : ""}" aria-hidden="true"></div>`;
-  $("line").innerHTML = `<div class="endcap">${COIL}Steel coil</div>${stations[0]}${belt(0)}${stations[1]}${belt(1)}${stations[2]}<div class="endcap">${TUBES}Tubes</div>`;
+  const intro = !$("line")._html;
+  if (setHtml($("line"), `<div class="endcap">${COIL}Steel coil</div>${stations[0]}${belt(0)}${stations[1]}${belt(1)}${stations[2]}<div class="endcap">${TUBES}Tubes</div>`) && intro && !REDUCED) {
+    // First paint: stations slide in one after the other and the OEE rings fill.
+    $("line").classList.add("intro");
+    $("line").querySelectorAll(".ring .arc").forEach((a) => { a.setAttribute("stroke-dasharray", "0 999"); });
+    requestAnimationFrame(() => requestAnimationFrame(() => $("line").querySelectorAll(".ring .arc").forEach((a) => a.setAttribute("stroke-dasharray", a.dataset.dash))));
+    setTimeout(() => $("line").classList.remove("intro"), 1600);
+  }
+  animateCounts($("line"));
 
   lineState = { s, today, order: orders.orders[0] };
   const stoppedList = s.machines.filter((m) => m.state === "STOPPED");
@@ -77,11 +110,11 @@ async function renderLine() {
   const o = orders.orders[0];
   if (o) {
     const p = Math.min(1, o.quantity_good_cut / o.quantity_planned);
-    $("current-order").innerHTML = `<div><div class="muted small">On the line</div><div class="po">${esc(o.order_code)}</div></div>
+    setHtml($("current-order"), `<div><div class="muted small">On the line</div><div class="po">${esc(o.order_code)}</div></div>
       <div><div class="meta">${esc(o.product)} · Ø${o.outer_diameter_mm} × ${o.wall_thickness_mm} mm · ${o.length_m} m</div>
         <div class="progress" role="progressbar" aria-valuenow="${Math.round(p * 100)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${(p * 100).toFixed(1)}%"></div></div>
         <div class="meta">${o.quantity_good_cut.toLocaleString("en-US")} of ${o.quantity_planned.toLocaleString("en-US")} tubes cut · ${Math.round(p * 100)}%</div></div>
-      <div class="small ${o.late ? "late" : "muted"}">Due ${t(o.due_at).slice(5)} UTC${o.late ? " · late" : ""}</div>`;
+      <div class="small ${o.late ? "late" : "muted"}">Due ${t(o.due_at).slice(5)} UTC${o.late ? " · late" : ""}</div>`);
   }
 }
 
@@ -104,7 +137,7 @@ async function renderTiles() {
     return `<article class="tile" data-code="${code}">
       <div class="tile-top"><span class="sw"></span>${LABEL[code]} <span class="muted small">${code}</span>
         <span class="delta ${diff < -2 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${Math.abs(diff).toFixed(1)} pts</span></div>
-      <div class="big">${pct(o.oee)}<small>OEE</small></div>
+      <div class="big">${counter((o.oee * 100).toFixed(1), 1, "%")}<small>OEE</small></div>
       <div class="spark" data-code="${code}"></div>
       <div class="apq">${bar("Availability", o.availability)}${bar("Performance", o.performance)}${bar("Quality", o.quality)}</div>
       <div class="tile-foot"><span><b>${o.unplanned_downtime_minutes}</b> min stopped</span><span><b>${o.scrap_qty}</b> scrap</span></div>
@@ -121,8 +154,8 @@ async function renderTiles() {
     const el = document.querySelector(`.spark[data-code="${code}"]`);
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${code} daily OEE, 14 days">
       <line x1="0" x2="${W}" y1="${yy(0.8)}" y2="${yy(0.8)}" stroke="var(--grid)" stroke-dasharray="3 4"/>
-      <polyline fill="none" stroke="var(--ink-2)" stroke-width="1.75" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts.map((p, i) => `${x(i)},${yy(p.v)}`).join(" ")}"/>
-      <circle cx="${x(pts.length - 1)}" cy="${yy(last.v)}" r="3.5" fill="var(--ink)"/>
+      <polyline class="draw" pathLength="1" fill="none" stroke="var(--ink-2)" stroke-width="1.75" stroke-linejoin="round" points="${pts.map((p, i) => `${x(i)},${yy(p.v)}`).join(" ")}"/>
+      <circle class="pop late-in" cx="${x(pts.length - 1)}" cy="${yy(last.v)}" r="3.5" fill="var(--ink)"/>
       <circle class="hov" r="4" fill="var(--surface)" stroke="var(--ink)" stroke-width="2" visibility="hidden"/>
       <rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/></svg>`;
     const svg = el.querySelector("svg"), hov = svg.querySelector(".hov");
@@ -146,7 +179,7 @@ async function renderPareto() {
     const w = Math.max(4, ((W - L - R) * c.minutes) / max), yy = 2 + i * rowH;
     return `<g class="pbar" data-i="${i}"><rect x="0" y="${yy}" width="${W}" height="${rowH}" fill="transparent"/>
       <text class="lbl" x="${L - 12}" y="${yy + 21}" text-anchor="end">${esc(c.reason_code)}</text>
-      <rect x="${L}" y="${yy + 9}" width="${w}" height="${rowH - 18}" rx="4" fill="${i === 0 ? "var(--ink-2)" : "var(--run-2)"}"/>
+      <rect class="gx" style="--d:${i * 70}ms" x="${L}" y="${yy + 9}" width="${w}" height="${rowH - 18}" rx="4" fill="${i === 0 ? "var(--ink-2)" : "var(--run-2)"}"/>
       <text x="${L + w + 8}" y="${yy + 21}"><tspan class="lbl">${c.minutes}</tspan> min · ${(c.share_of_total * 100).toFixed(0)}%</text></g>`;
   }).join("")}</svg>` : `<p class="empty">No unplanned stops.</p>`;
   $("pareto").querySelectorAll(".pbar").forEach((g) => {
@@ -173,7 +206,7 @@ async function renderHeat() {
   ORDER.forEach((code, row) => {
     const m = r.machines.find((x) => x.machine_code === code);
     g += `<text class="lbl" x="${L - 10}" y="${T + row * (ch + gap) + ch / 2 + 4}" text-anchor="end">${LABEL[code]}</text>`;
-    m.buckets.forEach((b, h) => (g += `<rect class="hc" data-r="${row}" data-h="${h}" x="${L + h * cw + 1.5}" y="${T + row * (ch + gap)}" width="${cw - 3}" height="${ch}" rx="4" fill="${color(b.oee.oee)}"/>`));
+    m.buckets.forEach((b, h) => (g += `<rect class="hc" style="--d:${h * 22 + row * 60}ms" data-r="${row}" data-h="${h}" x="${L + h * cw + 1.5}" y="${T + row * (ch + gap)}" width="${cw - 3}" height="${ch}" rx="4" fill="${color(b.oee.oee)}"/>`));
   });
   $("heat").innerHTML = `<svg viewBox="0 0 ${W} ${T + 3 * (ch + gap) + 16}" role="img" aria-label="Hourly OEE yesterday">${g}</svg>
     <div class="legend">OEE <i style="background:var(--seq-0)"></i>&lt;52% <i style="background:var(--seq-1)"></i>52–64% <i style="background:var(--seq-2)"></i>64–76% <i style="background:var(--seq-3)"></i>76–88% <i style="background:var(--seq-4)"></i>≥88%</div>`;
@@ -216,8 +249,11 @@ async function renderGantt() {
     });
   });
   const nowX = x(to);
-  g += `<line x1="${nowX}" x2="${nowX}" y1="16" y2="${T + 3 * (rowH + gap) - gap + 4}" stroke="var(--ink)" stroke-width="1.5"/>`;
-  $("gantt").innerHTML = `<svg viewBox="0 0 ${W} ${T + 3 * (rowH + gap)}" role="img" aria-label="Machine timeline, last 24 hours"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--idle)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--ink-3)" stroke-width="2"/></pattern></defs>${g}</svg>`;
+  const Hg = T + 3 * (rowH + gap);
+  g += `<line x1="${nowX}" x2="${nowX}" y1="16" y2="${Hg - gap + 4}" stroke="var(--ink)" stroke-width="1.5"/><circle class="live-dot" cx="${nowX}" cy="17" r="3.5" fill="var(--ink)"/>`;
+  // The bars sweep in from the left (the clip rectangle grows) every time the tab opens.
+  $("gantt").innerHTML = `<svg viewBox="0 0 ${W} ${Hg}" role="img" aria-label="Machine timeline, last 24 hours"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--idle)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--ink-3)" stroke-width="2"/></pattern>
+    <clipPath id="gantt-clip"><rect x="0" y="0" width="${L}" height="${Hg}"/><rect class="sweep" x="${L}" y="0" width="${W - L}" height="${Hg}"/></clipPath></defs><g clip-path="url(#gantt-clip)">${g}</g></svg>`;
   $("gantt-legend").innerHTML = `<span class="sq" style="background:var(--run)"></span>running (shade changes with the order)<span class="sq" style="background:var(--bad)"></span>unplanned stop<span class="sq" style="background:var(--warn)"></span>stop without a reason (needs action)<span class="sq" style="background:repeating-linear-gradient(45deg,var(--idle) 0 3px,var(--ink-3) 3px 5px)"></span>planned maintenance`;
   $("gantt").querySelectorAll(".gs").forEach((el) => {
     const { code, s } = segs[+el.dataset.i];
@@ -247,7 +283,7 @@ async function renderLosses() {
   let g = `<line x1="0" x2="${W}" y1="${yv(0)}" y2="${yv(0)}" stroke="var(--grid)"/>`;
   bars.forEach((b, i) => {
     const x0 = gapW + i * (bw + gapW), top = yv(b.to), h = Math.max(2, yv(b.from) - yv(b.to));
-    g += `<rect x="${x0}" y="${top}" width="${bw}" height="${h}" rx="4" fill="${b.fill}"/>`;
+    g += `<rect class="gy" style="--d:${i * 140}ms" x="${x0}" y="${top}" width="${bw}" height="${h}" rx="4" fill="${b.fill}"/>`;
     g += `<text class="lbl" x="${x0 + bw / 2}" y="${top - 6}" text-anchor="middle">${b.v < 0 ? "−" : ""}${Math.abs(b.v).toFixed(0)} min</text>`;
     g += `<text x="${x0 + bw / 2}" y="${H - B + 16}" text-anchor="middle">${b.name}</text>`;
     if (b.tag) g += `<text x="${x0 + bw / 2}" y="${H - B + 30}" text-anchor="middle" style="font-size:10px">${b.tag}</text>`;
@@ -273,11 +309,11 @@ async function renderSpc() {
   let g = hl(r.usl_mm, "var(--bad)", "1 3", "USL") + hl(r.lsl_mm, "var(--bad)", "1 3", "LSL") + hl(r.ucl_mm, "var(--ink-2)", "5 4", "UCL") + hl(r.lcl_mm, "var(--ink-2)", "5 4", "LCL") + hl(r.mean_deviation_mm, "var(--grid)", "", "x̄");
   [-0.1, 0, 0.1].forEach((v) => (g += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v.toFixed(2)}</text>`));
   for (let h = 0; h <= 24; h += 6) g += `<text x="${L + (h / 24) * (W - L - R)}" y="${H - 6}" text-anchor="middle">${new Date(f0 + h * 3600e3).toISOString().slice(11, 16)}</text>`;
-  g += `<polyline fill="none" stroke="var(--ink-3)" stroke-width="1.25" points="${r.points.map((p) => `${x(p.at)},${y(p.deviation_mm)}`).join(" ")}"/>`;
+  g += `<polyline class="draw slow" pathLength="1" fill="none" stroke="var(--ink-3)" stroke-width="1.25" points="${r.points.map((p) => `${x(p.at)},${y(p.deviation_mm)}`).join(" ")}"/>`;
   r.points.forEach((p, i) => {
     g += bad.has(p.at)
-      ? `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="5.5" fill="var(--bad)" stroke="var(--surface)" stroke-width="2"/>`
-      : `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="3" fill="var(--ink-2)"/>`;
+      ? `<circle class="halo" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="5.5" fill="none" stroke="var(--bad)" stroke-width="2"/><circle class="sp pop" style="--d:${Math.round((1400 * i) / r.points.length)}ms" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="5.5" fill="var(--bad)" stroke="var(--surface)" stroke-width="2"/>`
+      : `<circle class="sp pop" style="--d:${Math.round((1400 * i) / r.points.length)}ms" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="3" fill="var(--ink-2)"/>`;
   });
   $("spc").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Outer diameter control chart">${g}</svg>`;
   $("spc").querySelectorAll(".sp").forEach((el) => {
@@ -290,7 +326,7 @@ async function renderSpc() {
   badge.textContent = (r.in_control ? "In control" : `Out of control · ${r.violations.length} alarm${r.violations.length > 1 ? "s" : ""}`) + ` · Cpk ${r.cpk ?? "–"}`;
   const last = r.violations.at(-1);
   const stat = (k, v, cls = "") => `<div class="kv ${cls}"><span>${k}</span><b>${v}</b></div>`;
-  $("spc-stats").innerHTML = stat("Samples", r.samples) + stat("σ", `${r.sigma_mm} mm`) + stat("Cpk", r.cpk ?? "–", r.cpk != null && r.cpk < 1.33 ? "warn" : "") + stat("Out of spec", r.out_of_spec, r.out_of_spec ? "warn" : "");
+  $("spc-stats").innerHTML = stat("Samples", counter(r.samples)) + stat("σ", `${r.sigma_mm} mm`) + stat("Cpk", r.cpk ?? "–", r.cpk != null && r.cpk < 1.33 ? "warn" : "") + stat("Out of spec", r.out_of_spec, r.out_of_spec ? "warn" : "");
   $("spc-notes").innerHTML = last
     ? `<span class="dot bad"></span>Latest alarm ${t(last.at).slice(11)} UTC: ${esc(last.description.toLowerCase())}, ${last.deviation_mm > 0 ? "+" : ""}${last.deviation_mm} mm. Spec is ±${r.usl_mm} mm, so the tubes are still good, but the process is drifting.`
     : `<span class="dot ok"></span>No alarms. Spec is ±${r.usl_mm} mm.`;
@@ -358,11 +394,11 @@ async function renderShift() {
 // ---------- queue ----------
 async function renderQueue() {
   const r = await get("/api/orders?status=queue&limit=6");
-  $("queue").innerHTML = r.orders.filter((o) => o.status !== "IN_PROGRESS").map((o) => `<li>
+  setHtml($("queue"), r.orders.filter((o) => o.status !== "IN_PROGRESS").map((o) => `<li>
     <span class="pos">${o.queue_position}</span>
     <div><span class="po">${esc(o.order_code)}</span> <span class="status-chip">${esc(o.status)}</span><div class="prod">${esc(o.product)} · ${o.quantity_planned.toLocaleString("en-US")} tubes</div></div>
     <span class="prio p${o.priority}" title="Priority, 1 = highest">P${o.priority}</span>
-    <span class="due ${o.late ? "late" : ""}">due ${t(o.due_at).slice(5)}</span></li>`).join("");
+    <span class="due ${o.late ? "late" : ""}">due ${t(o.due_at).slice(5)}</span></li>`).join(""));
 }
 
 // ---------- approvals ----------
@@ -384,12 +420,13 @@ async function renderPending() {
   pendingCount = r.changes.length;
   $("pending-count").textContent = r.changes.length;
   $("pending-count").classList.toggle("has", r.changes.length > 0);
-  $("pending").innerHTML = r.changes.length ? r.changes.map((c) => `<div class="change" data-id="${esc(c.change_id)}">
+  const changed = setHtml($("pending"), r.changes.length ? r.changes.map((c) => `<div class="change" data-id="${esc(c.change_id)}">
       <div class="ttl">${TITLE[c.type]?.(c.target_id) ?? esc(c.type)}${/alarm-agent/.test(c.requested_by) ? ` <span class="badge alarm">Raised by the alarm agent</span>` : ""}</div>
       <div class="meta">Proposed by ${esc(c.requested_by)} · ${t(c.requested_at).slice(11)} UTC · expires ${t(c.expires_at).slice(11)} UTC</div>
       ${diff(c.before, c.after)}
       <div class="actions"><button class="btn approve approve-btn" type="button">Approve</button><button class="btn reject reject-btn" type="button">Reject</button></div>
-      <div class="err" hidden></div></div>`).join("") : `<p class="empty">Nothing waiting. When the AI proposes a change, it appears here.</p>`;
+      <div class="err" hidden></div></div>`).join("") : `<p class="empty">Nothing waiting. When the AI proposes a change, it appears here.</p>`);
+  if (!changed) return;
   $("pending").querySelectorAll(".change").forEach((el) => {
     el.querySelector(".approve-btn").addEventListener("click", () => decide(el, "approve"));
     el.querySelector(".reject-btn").addEventListener("click", () => decide(el, "reject"));
@@ -419,12 +456,17 @@ function changes(before, after) {
 }
 async function renderAudit() {
   const r = await get("/api/audit?limit=6");
-  $("audit").innerHTML = r.entries.map((a) => `<li style="--ac:${ACCENT[a.action] ?? "var(--ink-2)"}">
+  const key = (a) => `${a.at}|${a.action}|${a.entity_id}`;
+  const fresh = (a) => auditSeen && !auditSeen.has(key(a)); // new since the last poll: flash it once
+  const html = r.entries.map((a) => `<li class="${fresh(a) ? "fresh" : ""}" style="--ac:${ACCENT[a.action] ?? "var(--ink-2)"}">
     <div class="t">${t(a.at)} UTC</div>
     <div class="what">${esc(ACTION[a.action] ?? a.action)} <span class="muted small">· ${esc(a.entity_type)} ${esc(a.entity_id.length > 12 ? a.entity_id.slice(0, 8) + "…" : a.entity_id)}</span> <span class="muted small">(${esc(a.action)})</span></div>
     <div class="who">by ${esc(a.actor)}${a.approved_by ? ` · approved by ${esc(a.approved_by)}` : ""}</div>
     <div class="chg">${changes(a.before, a.after)}</div></li>`).join("") || `<p class="empty">No entries yet.</p>`;
+  if (!auditSeen || r.entries.some(fresh)) setHtml($("audit"), html);
+  auditSeen = new Set(r.entries.map(key));
 }
+let auditSeen;
 
 // ---------- KPI strip: the six numbers a supervisor checks first ----------
 function renderKpis() {
@@ -439,19 +481,29 @@ function renderKpis() {
   const alarms = unclassified.length + (spcAlarm ? 1 : 0);
   const alarmText = [...unclassified.map((m) => `stop #${m.open_downtime.event_id} no reason`), spcAlarm ? "SPC Ø" : ""].filter(Boolean).join(" · ") || "none active";
   const p = order ? Math.min(1, order.quantity_good_cut / order.quantity_planned) : 0;
-  const tile = (go, k, v, sub, cls = "", extra = "") => `<button type="button" class="kpi ${cls}" data-go="${go}"><span class="k">${k}</span><span class="v">${v}</span>${extra}<span class="s">${sub}</span></button>`;
-  $("kpis").innerHTML =
-    tile("line", "Machines running", `${running}<small>/ 3</small>`, running === 3 ? "all running" : `${3 - running} stopped`, running < 3 ? "warn" : "") +
-    tile("performance", "OEE today", pct(worst.v, 0), `lowest station · ${LABEL[worst.c]}`) +
-    tile("performance", "Good tubes today", cut.good_qty.toLocaleString("en-US"), `${cut.scrap_qty} scrap at the saw`) +
-    tile("line", "Order on the line", order ? esc(order.order_code) : "–", order ? `${Math.round(p * 100)}% · due ${t(order.due_at).slice(5)}${order.late ? " · late" : ""}` : "no order", order?.late ? "warn" : "",
-      `<span class="bar-mini"><div style="width:${(p * 100).toFixed(1)}%"></div></span>`) +
-    tile(spcAlarm ? "quality" : "line", "Active alarms", alarms, alarmText, alarms ? "bad" : "") +
-    tile("approvals", "Waiting for approval", pendingCount, pendingCount ? "proposed, not applied" : "nothing waiting", pendingCount ? "warn" : "");
-  $("kpis").querySelectorAll(".kpi").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.go)));
   $("flag-quality").hidden = !spcAlarm;
   $("flag-approvals").hidden = pendingCount === 0;
   $("flag-approvals").textContent = pendingCount;
+  const first = !kpiPrev;
+  const val = (v, dec = 0, suf = "") => (first ? counter(v, dec, suf) : num(v, dec) + suf);
+  const tiles = [
+    ["running", "line", "Machines running", `${val(running)}<small>/ 3</small>`, running === 3 ? "all running" : `${3 - running} stopped`, running < 3 ? "warn" : ""],
+    ["oee", "performance", "OEE today", val(Math.round((worst.v ?? 0) * 100), 0, "%"), `lowest station · ${LABEL[worst.c]}`, ""],
+    ["good", "performance", "Good tubes today", val(cut.good_qty), `${cut.scrap_qty} scrap at the saw`, ""],
+    ["order", "line", "Order on the line", order ? esc(order.order_code) : "–", order ? `${Math.round(p * 100)}% · due ${t(order.due_at).slice(5)}${order.late ? " · late" : ""}` : "no order", order?.late ? "warn" : "",
+      `<span class="bar-mini"><div style="width:${(p * 100).toFixed(1)}%"></div></span>`],
+    ["alarms", spcAlarm ? "quality" : "line", "Active alarms", val(alarms), alarmText, alarms ? "bad" : ""],
+    ["pending", "approvals", "Waiting for approval", val(pendingCount), pendingCount ? "proposed, not applied" : "nothing waiting", pendingCount ? "warn" : ""],
+  ];
+  // A KPI whose value changed since the last poll flashes once, so a new alarm or proposal is noticed.
+  const sig = Object.fromEntries(tiles.map(([key, , , v, sub, cls]) => [key, v.replace(/<[^>]+>/g, "") + "|" + sub + "|" + cls]));
+  const changed = first ? [] : tiles.map((x) => x[0]).filter((key) => sig[key] !== kpiPrev[key]);
+  if (!first && changed.length === 0) return;
+  kpiPrev = sig;
+  $("kpis").innerHTML = tiles.map(([key, go, k, v, sub, cls, extra = ""], i) =>
+    `<button type="button" class="kpi ${cls} ${first ? "intro" : ""} ${changed.includes(key) ? "bump" : ""}" style="--d:${i * 70}ms" data-key="${key}" data-go="${go}"><span class="k">${k}</span><span class="v">${v}</span>${extra}<span class="s">${sub}</span></button>`).join("");
+  animateCounts($("kpis"));
+  $("kpis").querySelectorAll(".kpi").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.go)));
 }
 
 // ---------- tabs and theme ----------
@@ -461,7 +513,17 @@ function showTab(name, push = true) {
   document.querySelectorAll(".tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
   document.querySelectorAll(".tabpanel").forEach((p) => (p.hidden = p.dataset.tab !== name));
   if (push && location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+  moveTabIndicator();
+  animateCounts($("tab-" + name));
 }
+// A pill slides under the selected tab.
+function moveTabIndicator() {
+  const sel = document.querySelector(".tabs [aria-selected=true]"), ind = $("tab-ind");
+  if (!sel || !ind) return;
+  ind.style.width = sel.offsetWidth + "px";
+  ind.style.transform = `translateX(${sel.offsetLeft - 3}px)`;
+}
+addEventListener("resize", moveTabIndicator);
 document.querySelectorAll(".tabs [role=tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
 document.querySelector(".tabs").addEventListener("keydown", (e) => {
   if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -493,6 +555,8 @@ async function boot() {
   await Promise.all([renderLine(), renderGantt(), renderTiles(), renderLosses(), renderPareto(), renderHeat(), renderSpc(), renderTrace(current?.order_code ?? "PO-0001"), renderShift(), renderQueue(), renderPending(), renderAudit()]);
   if (spcState && !spcState.in_control) $("line-summary").textContent += " · outer diameter out of control";
   renderKpis();
+  animateCounts();
+  moveTabIndicator();
   $("trace-form").addEventListener("submit", (e) => { e.preventDefault(); renderTrace($("trace-q").value); });
   document.body.dataset.ready = "true";
   setInterval(async () => {

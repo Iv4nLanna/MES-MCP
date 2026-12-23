@@ -15,6 +15,7 @@
       <span class="tag">simulated · seed <span id="seed">-</span></span>
     </div>
     <nav class="tabs" role="tablist" aria-label="Views">
+      <span id="tab-ind" class="tab-ind" aria-hidden="true"></span>
       <button role="tab" type="button" data-tab="line" aria-selected="true">Line</button>
       <button role="tab" type="button" data-tab="performance" aria-selected="false">Performance</button>
       <button role="tab" type="button" data-tab="quality" aria-selected="false">Quality &amp; trace<span class="tab-flag" id="flag-quality" hidden></span></button>
@@ -69,7 +70,7 @@
       </div>
 
       <section class="panel" aria-labelledby="heat-h">
-        <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, darker is better</span></div>
+        <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, each cell is one hour (scale below)</span></div>
         <div id="heat" class="chart"></div>
       </section>
 

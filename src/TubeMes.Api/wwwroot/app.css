@@ -76,7 +76,10 @@ h2 { font-size: 13px; margin: 0; font-weight: 650; letter-spacing: .01em; text-t
 .tabs { justify-self: center; display: flex; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; position: relative; }
 .tabs button { position: relative; border: 0; background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; font-weight: 550; padding: 6px 14px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; transition: color .15s, background .15s; white-space: nowrap; }
 .tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 0 0 1px var(--line); }
+.tabs button[aria-selected="true"] { color: var(--ink); }
+.tabs button { z-index: 1; }
+.tab-ind { position: absolute; left: 3px; top: 3px; bottom: 3px; width: 0; border-radius: 7px; background: var(--surface); box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 0 0 1px var(--line);
+  transition: transform .35s cubic-bezier(.3,.7,.2,1), width .35s cubic-bezier(.3,.7,.2,1); z-index: 0; }
 .tab-flag[hidden], .tab-count[hidden] { display: none; }
 .tab-flag { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .tab-count { font-size: 11px; font-weight: 700; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--warn); color: #111; display: inline-grid; place-items: center; }
@@ -303,7 +306,7 @@ button.node:hover { border-color: var(--line-2); background: var(--surface-3); }
 
 .stats4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 8px; }
 .kv { background: var(--surface-2); border: 1px solid var(--line); border-radius: 9px; padding: 8px 10px; }
-.kv span { display: block; font-size: 11px; color: var(--ink-2); }
+.kv > span { display: block; font-size: 11px; color: var(--ink-2); }
 .kv b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .kv.warn b { color: var(--warn-ink); }
 .dot.bad { background: var(--bad); } .dot.ok { background: var(--good); }
@@ -330,6 +333,49 @@ button.node:hover { border-color: var(--line-2); background: var(--surface-3); }
   .panel { padding: 16px; }
   .hero { padding: 16px; }
 }
+/* ---------- motion ----------
+   Charts draw in when their tab opens (CSS animations restart when a panel goes from display:none to visible).
+   Only abnormal things keep moving: the action station's top bar, SPC violation halos, the alarm KPI dot. */
+@keyframes growx { from { transform: scaleX(0); } }
+@keyframes growy { from { transform: scaleY(0); } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes cellin { from { opacity: 0; transform: scale(.6); } }
+@keyframes halo { 0% { r: 5.5; opacity: .9; } 100% { r: 16; opacity: 0; } }
+@keyframes sweep { from { transform: scaleX(0); } }
+@keyframes bump { 0% { background: color-mix(in srgb, var(--ink) 14%, var(--surface)); } 100% { } }
+@keyframes flash { 0% { background: color-mix(in srgb, var(--ink) 12%, transparent); } 100% { background: transparent; } }
+@keyframes breathe { 50% { opacity: .35; } }
+.chart .gx { transform-box: fill-box; transform-origin: left center; animation: growx .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0ms); }
+.chart .gy { transform-box: fill-box; transform-origin: center bottom; animation: growy .7s cubic-bezier(.2,.7,.2,1) both; animation-delay: var(--d, 0ms); }
+.chart .hc { transform-box: fill-box; transform-origin: center; animation: cellin .45s ease both; animation-delay: var(--d, 0ms); }
+#gantt .sweep { transform-box: fill-box; transform-origin: left center; animation: sweep 1.6s cubic-bezier(.4,.1,.2,1) both; }
+#gantt .live-dot { animation: breathe 2s ease-in-out infinite; }
+.draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s ease-out .15s forwards; }
+.draw.slow { animation-duration: 1.6s; animation-delay: 0s; }
+.chart .pop { transform-box: fill-box; transform-origin: center; animation: pop .35s ease-out both; animation-delay: calc(var(--d, 0ms) + 150ms); }
+.spark .pop.late-in { animation-delay: 1.1s; }
+.chart .halo { pointer-events: none; animation: halo 1.8s ease-out 1.6s infinite; opacity: 0; }
+.apq-row .mini > div { transform-origin: left; animation: growx .9s cubic-bezier(.2,.7,.2,1) .2s both; }
+.tile, .sr { animation: rise .5s ease both; }
+.tile:nth-child(2), .sr:nth-child(2) { animation-delay: .08s; } .tile:nth-child(3), .sr:nth-child(3) { animation-delay: .16s; } .sr:nth-child(4) { animation-delay: .24s; }
+.kpi.intro { animation: rise .5s ease both; animation-delay: var(--d, 0ms); }
+.kpi.bump { animation: bump 1.4s ease-out; }
+.kpi.bump .v { animation: pop .45s ease-out; display: inline-block; }
+.kpi.bad .k::after { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--bad); margin-left: 6px; vertical-align: 1px; animation: breathe 1.6s ease-in-out infinite; }
+.line.intro .station { animation: rise .55s cubic-bezier(.2,.7,.2,1) both; }
+.line.intro .station:nth-of-type(2) { animation-delay: .12s; } .line.intro .station:nth-of-type(3) { animation-delay: .24s; }
+.line.intro .station.action::before { animation: blink 1.6s ease-in-out infinite; }
+.timeline li.fresh { animation: rise .5s ease both, flash 2.4s ease-out; border-radius: 8px; }
+.timeline li.fresh::before { border-color: var(--ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 18%, transparent); }
+.node { animation: rise .35s ease both; }
+.flow3 > div:nth-child(3) .node { animation-delay: .1s; } .flow3 > div:nth-child(5) .node { animation-delay: .2s; }
+.flow3 .arrow { animation: pop .4s ease both .15s; }
+.progress > div { animation: growx 1.1s cubic-bezier(.2,.7,.2,1) both; transform-origin: left; }
+.kpi .bar-mini > div { animation: growx 1.1s cubic-bezier(.2,.7,.2,1) .3s both; transform-origin: left; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .draw { stroke-dashoffset: 0 !important; }
 }
