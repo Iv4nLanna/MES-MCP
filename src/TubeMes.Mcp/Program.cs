@@ -1,4 +1,6 @@
 using Microsoft.Extensions.Options;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 using TubeMes.Mcp;
 
 // Two ways to run the same tools:
@@ -29,6 +31,17 @@ public static class McpSetup
 {
     public static void AddMes(IServiceCollection services, IConfiguration config)
     {
+        // Tracing: MCP request -> tool call (the SDK's own spans) -> HTTP call to the MES API, which continues the trace.
+        if (!string.IsNullOrWhiteSpace(config["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+        {
+            services.AddOpenTelemetry()
+                .ConfigureResource(r => r.AddService(config["OTEL_SERVICE_NAME"] ?? "tube-mes-mcp"))
+                .WithTracing(t => t
+                    .AddSource("Experimental.ModelContextProtocol")
+                    .AddAspNetCoreInstrumentation(o => o.Filter = ctx => ctx.Request.Path.StartsWithSegments("/mcp"))
+                    .AddHttpClientInstrumentation()
+                    .AddOtlpExporter());
+        }
         services.Configure<MesOptions>(config.GetSection("Mes"));
         services.AddHttpClient<MesClient>((sp, http) =>
         {

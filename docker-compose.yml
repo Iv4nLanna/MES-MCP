@@ -1,4 +1,4 @@
-# docker compose up --build   ->  dashboard http://localhost:8080 , MCP endpoint http://localhost:5100/mcp
+# docker compose up --build   ->  dashboard http://localhost:8080 , MCP endpoint http://localhost:5100/mcp , traces http://localhost:16686
 # The keys below are local demo defaults, not secrets. Override them in a .env file (see .env.example).
 name: mes-mcp
 
@@ -16,28 +16,47 @@ services:
       timeout: 3s
       retries: 30
 
+  # ISA-95 level 2 -> 3: the shop floor publishes machine events here, the MES subscribes.
+  mqtt:
+    image: eclipse-mosquitto:2.0.23
+    command: mosquitto -c /etc/mosquitto-demo/mosquitto.conf
+    volumes: ["./deploy/mosquitto:/etc/mosquitto-demo:ro"]
+    ports: ["127.0.0.1:1883:1883"]
+
+  # Trace viewer (OpenTelemetry, in memory): MCP tool call -> MES API -> SQL.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports: ["16686:16686"]
+
   api:
     build: { context: ., target: api }
     image: mes-mcp-api:local
     depends_on:
       db: { condition: service_healthy }
+      mqtt: { condition: service_started }
     environment:
       ConnectionStrings__Mes: Host=db;Database=mes;Username=mes;Password=${POSTGRES_PASSWORD:-local-dev-password}
       Mes__Keys__Mcp: ${MES_MCP_KEY:-local-mcp-key}
       Mes__Keys__Approver: ${MES_APPROVER_KEY:-local-approver-key}
       Mes__Keys__Ingest: ${MES_INGEST_KEY:-local-ingest-key}
       Mes__Changes__PublicUrl: http://localhost:8080
+      Mes__Mqtt__Host: mqtt
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_SERVICE_NAME: tube-mes-api
     ports: ["8080:8080"]
 
   simulator:
     build: { context: ., target: simulator }
     image: mes-mcp-simulator:local
-    depends_on: [api]
+    depends_on: [api, mqtt]
     restart: "no"
     environment:
       MES_API_URL: http://api:8080
       MES_INGEST_KEY: ${MES_INGEST_KEY:-local-ingest-key}
       SIM_SEED: ${SIM_SEED:-42}
+      # mqtt: orders over REST, machine events over MQTT like a PLC gateway. rest: everything in one POST.
+      SIM_TRANSPORT: ${SIM_TRANSPORT:-mqtt}
+      MQTT_HOST: mqtt
 
   mcp:
     build: { context: ., target: mcp }
@@ -46,4 +65,6 @@ services:
     environment:
       Mes__ApiUrl: http://api:8080
       Mes__ApiKey: ${MES_MCP_KEY:-local-mcp-key}
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_SERVICE_NAME: tube-mes-mcp
     ports: ["5100:8080"]

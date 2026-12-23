@@ -16,7 +16,8 @@ const enc = encodeURIComponent;
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (v, d = 1) => (v == null ? "–" : (v * 100).toFixed(d) + "%");
 const t = (iso) => (iso ? iso.replace("T", " ").slice(0, 16) : "-");
-const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
+const DASH = { headers: { "X-Dashboard": "1" } }; // marks polling reads so tracing can leave them out
+const get = async (url) => { const r = await fetch(url, DASH); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
 const isoZ = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
 let clock, paretoMachine = "";
 
@@ -297,7 +298,7 @@ async function renderTrace(q) {
   q = (q || "").trim().toUpperCase();
   $("trace-q").value = q;
   const key = /^C-\d+$/.test(q) ? "coil_id" : /^PO-\d{4}-\d{8}-[ABC]$/.test(q) ? "lot_code" : "order_code";
-  const res = await fetch(`/api/trace?${key}=${enc(q)}`);
+  const res = await fetch(`/api/trace?${key}=${enc(q)}`, DASH);
   const r = await res.json();
   if (!res.ok) { $("trace").innerHTML = `<p class="err">${esc(r.error_code)}: ${esc(r.message)}${r.hint ? " " + esc(r.hint) : ""}</p>`; return; }
   const coilNode = (c, extra = "", focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(c.coil_id)}"><div class="top"><b>${esc(c.coil_id)}</b><span class="sub">${extra}</span></div><div class="sub">${esc(c.heat_number)} · ${esc(c.supplier)}</div></button>`;

@@ -3,6 +3,9 @@ using Microsoft.EntityFrameworkCore;
 using TubeMes.Api;
 using TubeMes.Api.Data;
 using TubeMes.Domain;
+using Npgsql;
+using OpenTelemetry.Resources;
+using OpenTelemetry.Trace;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,6 +28,25 @@ builder.Services.AddScoped<Queries>();
 builder.Services.AddScoped<ChangeService>();
 builder.Services.AddScoped<IngestService>();
 builder.Services.AddScoped<Industry>();
+builder.Services.AddSingleton<ShopFloorState>();
+builder.Services.AddScoped<ShopFloorWriter>();
+builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection("Mes:Mqtt"));
+if (!string.IsNullOrWhiteSpace(builder.Configuration["Mes:Mqtt:Host"]))
+    builder.Services.AddHostedService<MqttIngestService>();
+
+// Tracing: request -> SQL, and shop-floor batches. Exported only when an OTLP endpoint is configured (Jaeger in docker compose).
+if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
+{
+    builder.Services.AddOpenTelemetry()
+        .ConfigureResource(r => r.AddService(builder.Configuration["OTEL_SERVICE_NAME"] ?? "tube-mes-api"))
+        .WithTracing(t => t
+            // The dashboard polls every few seconds; leave its requests out so the traces show what clients like the MCP server do.
+            .AddAspNetCoreInstrumentation(o => o.Filter = ctx => ctx.Request.Path.StartsWithSegments("/api") && !ctx.Request.Headers.ContainsKey("X-Dashboard"))
+            .AddHttpClientInstrumentation()
+            .AddNpgsql()
+            .AddSource(ShopFloorWriter.Source.Name)
+            .AddOtlpExporter());
+}
 
 var app = builder.Build();
 
@@ -101,6 +123,23 @@ api.MapPost("/ingest", async (HttpContext ctx, KeyGuard g, IngestService s, Canc
     var ds = await ctx.Request.ReadFromJsonAsync<SimulationDataset>(Json.Options, ct)
         ?? throw ApiException.BadRequest("INVALID_DATASET", "Empty body.");
     return Results.Ok(await s.IngestAsync(ds, actor, ct));
+});
+
+api.MapPost("/ingest/master", async (HttpContext ctx, KeyGuard g, IngestService s, CancellationToken ct) =>
+{
+    g.Require(ctx, Role.Ingest);
+    var m = await ctx.Request.ReadFromJsonAsync<ShopFloor.MasterData>(Json.Options, ct)
+        ?? throw ApiException.BadRequest("INVALID_DATASET", "Empty body.");
+    return Results.Ok(await s.IngestMasterAsync(m, ct));
+});
+api.MapGet("/ingest/status", (HttpContext ctx, KeyGuard g, ShopFloorState st) =>
+{
+    g.Require(ctx, Role.Ingest);
+    return Results.Ok(new
+    {
+        mqtt_enabled = st.Enabled, connected = st.Connected, subscribed = st.Subscribed, history_loaded = st.HistoryLoaded,
+        messages_received = st.Received, messages_applied = st.Applied, waiting = st.Waiting, last_error = st.LastError,
+    });
 });
 
 app.Run();

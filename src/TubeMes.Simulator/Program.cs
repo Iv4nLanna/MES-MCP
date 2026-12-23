@@ -5,7 +5,8 @@ using TubeMes.Domain;
 using TubeMes.Simulator;
 
 // Usage:
-//   TubeMes.Simulator                 -> generate and POST to the MES API (MES_API_URL, MES_INGEST_KEY)
+//   TubeMes.Simulator                 -> generate and POST everything to the MES API in one call (MES_API_URL, MES_INGEST_KEY)
+//   SIM_TRANSPORT=mqtt                -> orders over REST, machine events over MQTT like a PLC gateway (MQTT_HOST, MQTT_PORT)
 //   TubeMes.Simulator --dump out.json -> generate and write the dataset to a file
 var options = new SimulatorOptions
 {
@@ -39,6 +40,14 @@ if (string.IsNullOrWhiteSpace(ingestKey))
 
 using var http = new HttpClient { BaseAddress = new Uri(apiUrl), Timeout = TimeSpan.FromMinutes(2) };
 http.DefaultRequestHeaders.Add("X-Api-Key", ingestKey);
+
+if (string.Equals(Environment.GetEnvironmentVariable("SIM_TRANSPORT"), "mqtt", StringComparison.OrdinalIgnoreCase))
+{
+    var host = Environment.GetEnvironmentVariable("MQTT_HOST") ?? "localhost";
+    var port = int.TryParse(Environment.GetEnvironmentVariable("MQTT_PORT"), out var p) ? p : 1883;
+    var root = Environment.GetEnvironmentVariable("MQTT_TOPIC_ROOT") ?? ShopFloor.DefaultRoot;
+    return await MqttReplay.RunAsync(dataset, http, host, port, root, Console.Out);
+}
 
 for (var attempt = 1; attempt <= 30; attempt++)
 {
