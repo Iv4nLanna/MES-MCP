@@ -6,5 +6,5 @@ obj/
 .idea/
 TestResults/
 .env
-eval/results/*.raw.json
+eval/results/run-*.json
 node_modules/

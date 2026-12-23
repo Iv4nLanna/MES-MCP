@@ -26,7 +26,7 @@ jobs:
         run: dotnet test tests/TubeMes.UnitTests --no-build -c Release --logger "trx;LogFileName=unit.trx" --results-directory TestResults
       - name: Integration tests (PostgreSQL via Testcontainers)
         run: dotnet test tests/TubeMes.IntegrationTests --no-build -c Release --logger "trx;LogFileName=integration.trx" --results-directory TestResults
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: test-results
@@ -38,10 +38,15 @@ jobs:
     needs: test
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
       - name: Build and start the stack
         run: docker compose up -d --build
       - name: Smoke test
         run: ./scripts/smoke-test.sh
+      - name: Eval dry run (no LLM): SQL answers vs MCP tools
+        run: dotnet run --project eval/TubeMes.Eval -- --dry-run
       - name: Logs
         if: always()
         run: docker compose logs --no-color

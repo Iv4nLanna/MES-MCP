@@ -1,0 +1,68 @@
+name: eval
+
+# Manual only: it calls the Claude API and costs money.
+# Needs the repository secret ANTHROPIC_API_KEY (Settings > Secrets and variables > Actions).
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Claude model ID
+        default: claude-opus-5-6
+      effort:
+        description: low, medium, high or max
+        default: medium
+      runs:
+        description: Runs per question
+        default: "3"
+      commit_results:
+        description: Commit eval/results/latest.md back to the branch
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Start a fresh stack
+        run: docker compose up -d --build
+      - name: Wait for data
+        run: ./scripts/smoke-test.sh
+      - name: Dry run (expected answers vs tools)
+        run: dotnet run --project eval/TubeMes.Eval -- --dry-run
+      - name: Run the evaluation with Claude
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_MODEL: ${{ inputs.model }}
+          EVAL_EFFORT: ${{ inputs.effort }}
+          EVAL_RUNS: ${{ inputs.runs }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then echo "Secret ANTHROPIC_API_KEY is not set"; exit 1; fi
+          dotnet run --project eval/TubeMes.Eval -- --runs "$EVAL_RUNS"
+      - name: Job summary
+        if: always()
+        run: cat eval/results/latest.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: eval-results
+          path: eval/results
+      - name: Commit results
+        if: inputs.commit_results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add eval/results/latest.md
+          git commit -m "Update eval results" || echo "nothing to commit"
+          git push
+      - if: always()
+        run: docker compose down -v

@@ -1,0 +1,8 @@
+{
+  "source": "USD per million tokens, Anthropic first-party API list prices as of 2026-12-10. Check https://claude.com/pricing before quoting a cost. Prices that are not listed here are not guessed: the cost is reported as unknown.",
+  "models": {
+    "claude-opus-5-6":   { "input_per_mtok": 4.0, "output_per_mtok": 20.0, "cache_read_per_mtok": 0.20 },
+    "claude-sonnet-5-6": { "input_per_mtok": 2.0, "output_per_mtok": 10.0, "cache_read_per_mtok": 0.10 },
+    "claude-haiku-5-5":  { "input_per_mtok": 0.10, "output_per_mtok": 0.50 }
+  }
+}

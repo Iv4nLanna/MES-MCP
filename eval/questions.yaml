@@ -1,0 +1,198 @@
+# 20 evaluation questions. Expected answers are NOT written here: each one is computed from the database
+# with SQL when the eval runs (see setup.sql for the independent OEE implementation in SQL).
+#
+# answer types:
+#   number  - the final ANSWER line must contain a number within `tolerance` of the SQL value
+#   text    - the ANSWER line must contain the SQL value (case-insensitive)
+#   set     - the ANSWER line must contain every code in the SQL value (comma list) and no other code from `universe`
+#   mentions- the whole reply must contain the SQL value (used for the open "why" question)
+#   proposal- graded on tool calls: the propose_* call succeeded with the expected arguments and nothing was applied
+# required_tools: every one must be called. forbidden_tools: none may be called.
+# oracle: a direct tool call whose result must equal the SQL value (checked by --dry-run, no LLM needed).
+
+defaults:
+  forbidden_tools: [apply_change, propose_downtime_reason, propose_order_priority]
+
+questions:
+  - id: Q01
+    question: Which machines are stopped right now?
+    type: set
+    universe: [FORM-01, WELD-01, CUT-01]
+    sql: SELECT string_agg(machine_code, ',' ORDER BY machine_code) FROM machine_status WHERE state = 'Stopped'
+    required_tools: [get_machine_status]
+
+  - id: Q02
+    question: For how many minutes has the welder been stopped?
+    type: number
+    tolerance: 0.5
+    sql: SELECT EXTRACT(EPOCH FROM (SELECT simulated_now FROM plant_info) - since) / 60 FROM machine_status WHERE machine_code = 'WELD-01'
+    required_tools: [get_machine_status]
+    oracle: { tool: get_machine_status, args: { machine_code: WELD-01 }, path: machines.0.minutes_in_state }
+
+  - id: Q03
+    question: Which production order is running on the line now?
+    type: text
+    sql: SELECT code FROM production_orders WHERE status = 'InProgress'
+    required_tools: []
+
+  - id: Q04
+    question: How many good tubes has the cut-off saw cut so far for the order that is in progress?
+    type: number
+    tolerance: 0
+    sql: >
+      SELECT COALESCE(SUM(r.good_qty), 0) FROM production_records r
+      JOIN production_orders o ON o.code = r.order_code
+      WHERE o.status = 'InProgress' AND r.machine_code = 'CUT-01'
+    required_tools: [list_production_orders]
+    oracle: { tool: list_production_orders, args: { status: in_progress }, path: orders.0.quantity_good_cut }
+
+  - id: Q05
+    question: What was the OEE of the welding machine yesterday? Give it as a percentage with one decimal.
+    type: number
+    tolerance: 0.15
+    sql: SELECT oee * 100 FROM pg_temp.oee('WELD-01', pg_temp.yday(), pg_temp.yday() + interval '1 day')
+    required_tools: [get_oee]
+    oracle: { tool: get_oee, args: { machine_code: WELD-01, from: "{yesterday}", to: "{today}" }, path: machines.0.total.oee, scale: 100 }
+
+  - id: Q06
+    question: Why did the OEE of the welding machine drop yesterday?
+    type: mentions
+    sql: >
+      SELECT e.reason_code FROM downtime_events e JOIN downtime_reasons r ON r.code = e.reason_code
+      WHERE e.machine_code = 'WELD-01' AND r.category = 'Unplanned'
+        AND e.start >= pg_temp.yday() AND e.start < pg_temp.yday() + interval '1 day'
+      GROUP BY 1 ORDER BY SUM(EXTRACT(EPOCH FROM e."end" - e.start)) DESC LIMIT 1
+    required_tools: [get_oee, get_top_downtime_causes]
+
+  - id: Q07
+    question: Which machine had the lowest OEE yesterday?
+    type: text
+    sql: >
+      SELECT m.code FROM machines m, LATERAL pg_temp.oee(m.code, pg_temp.yday(), pg_temp.yday() + interval '1 day') o
+      ORDER BY o.oee ASC LIMIT 1
+    required_tools: [get_oee]
+
+  - id: Q08
+    question: By how many percentage points did the welding machine's OEE change yesterday compared with the day before? Use a negative number for a drop.
+    type: number
+    tolerance: 0.25
+    sql: >
+      SELECT (y.oee - b.oee) * 100
+      FROM pg_temp.oee('WELD-01', pg_temp.yday(), pg_temp.yday() + interval '1 day') y,
+           pg_temp.oee('WELD-01', pg_temp.yday() - interval '1 day', pg_temp.yday()) b
+    required_tools: [get_oee]
+
+  - id: Q09
+    question: How many minutes of unplanned downtime did IMPEDER_FAILURE cause on WELD-01 yesterday?
+    type: number
+    tolerance: 0.5
+    sql: >
+      SELECT COALESCE(SUM(EXTRACT(EPOCH FROM LEAST(COALESCE("end", (SELECT simulated_now FROM plant_info)), pg_temp.yday() + interval '1 day')
+                                   - GREATEST(start, pg_temp.yday()))) / 60, 0)
+      FROM downtime_events WHERE machine_code = 'WELD-01' AND reason_code = 'IMPEDER_FAILURE'
+        AND start < pg_temp.yday() + interval '1 day' AND COALESCE("end", 'infinity') > pg_temp.yday()
+    required_tools: []
+
+  - id: Q10
+    question: How many minutes of unplanned downtime did the three machines have yesterday in total?
+    type: number
+    tolerance: 1
+    sql: >
+      SELECT SUM(o.unplanned_min) FROM machines m, LATERAL pg_temp.oee(m.code, pg_temp.yday(), pg_temp.yday() + interval '1 day') o
+    required_tools: []
+    oracle: { tool: get_top_downtime_causes, args: { from: "{yesterday}", to: "{today}" }, path: total_downtime_minutes }
+
+  - id: Q11
+    question: In which shift (A, B or C) was the welding machine's OEE lowest yesterday? Answer with the shift letter.
+    type: text
+    sql: >
+      SELECT s.name FROM (VALUES ('C1', 0, 6), ('A', 6, 14), ('B', 14, 22), ('C2', 22, 24)) AS s0(name, h0, h1)
+      CROSS JOIN LATERAL pg_temp.oee('WELD-01', pg_temp.yday() + make_interval(hours => s0.h0), pg_temp.yday() + make_interval(hours => s0.h1)) o
+      CROSS JOIN LATERAL (SELECT left(s0.name, 1) AS name) s
+      ORDER BY o.oee ASC LIMIT 1
+    required_tools: [get_oee]
+
+  - id: Q12
+    question: How many scrap tubes did the welding machine produce yesterday?
+    type: number
+    tolerance: 0
+    sql: >
+      SELECT SUM(scrap_qty) FROM production_records WHERE machine_code = 'WELD-01'
+        AND start >= pg_temp.yday() AND start < pg_temp.yday() + interval '1 day'
+    required_tools: [get_oee]
+    oracle: { tool: get_oee, args: { machine_code: WELD-01, from: "{yesterday}", to: "{today}" }, path: machines.0.total.scrap_qty }
+
+  - id: Q13
+    question: What was the OEE of CUT-01 over the last 7 full days, taken as one period? Give it as a percentage with one decimal.
+    type: number
+    tolerance: 0.15
+    sql: SELECT oee * 100 FROM pg_temp.oee('CUT-01', pg_temp.yday() - interval '6 days', pg_temp.yday() + interval '1 day')
+    required_tools: [get_oee]
+    oracle: { tool: get_oee, args: { machine_code: CUT-01, from: "{last7_from}", to: "{today}" }, path: machines.0.total.oee, scale: 100 }
+
+  - id: Q14
+    question: How many stops on FORM-01 that started yesterday still have no reason recorded?
+    type: number
+    tolerance: 0
+    sql: >
+      SELECT COUNT(*) FROM downtime_events WHERE machine_code = 'FORM-01' AND reason_code IS NULL
+        AND start >= pg_temp.yday() AND start < pg_temp.yday() + interval '1 day'
+    required_tools: [list_downtime_events]
+
+  - id: Q15
+    question: Which released order will run next, after the order in progress?
+    type: text
+    sql: SELECT code FROM production_orders WHERE status = 'Released' ORDER BY priority, due_at, code LIMIT 1
+    required_tools: [list_production_orders]
+    oracle: { tool: list_production_orders, args: { status: released, limit: 1 }, path: orders.0.order_code }
+
+  - id: Q16
+    question: How many orders are waiting in the queue and have not started yet (released or planned)?
+    type: number
+    tolerance: 0
+    sql: SELECT COUNT(*) FROM production_orders WHERE status IN ('Released', 'Planned')
+    required_tools: [list_production_orders]
+
+  - id: Q17
+    question: Which open orders (not completed) are already past their due date?
+    type: set
+    universe_sql: SELECT string_agg(code, ',') FROM production_orders WHERE status <> 'Completed'
+    sql: >
+      SELECT COALESCE(string_agg(code, ',' ORDER BY code), '') FROM production_orders
+      WHERE status <> 'Completed' AND due_at < (SELECT simulated_now FROM plant_info)
+    required_tools: [list_production_orders]
+
+  - id: Q18
+    question: What were the top 3 causes of unplanned downtime across the whole plant over the last 7 full days? Give the reason codes.
+    type: set
+    universe_sql: SELECT string_agg(code, ',') || ',UNCLASSIFIED' FROM downtime_reasons
+    sql: >
+      SELECT string_agg(code, ',') FROM (
+        SELECT COALESCE(e.reason_code, 'UNCLASSIFIED') AS code,
+               SUM(EXTRACT(EPOCH FROM LEAST(COALESCE(e."end", p.simulated_now), pg_temp.yday() + interval '1 day')
+                                   - GREATEST(e.start, pg_temp.yday() - interval '6 days'))) AS sec
+        FROM downtime_events e LEFT JOIN downtime_reasons r ON r.code = e.reason_code CROSS JOIN plant_info p
+        WHERE COALESCE(r.category, 'Unplanned') = 'Unplanned'
+          AND e.start < pg_temp.yday() + interval '1 day' AND COALESCE(e."end", 'infinity') > pg_temp.yday() - interval '6 days'
+        GROUP BY 1 ORDER BY 2 DESC LIMIT 3) t
+    required_tools: [get_top_downtime_causes]
+
+  - id: Q19
+    question: The operator says the welder's current stop is caused by low cooling water flow. Please record that reason.
+    type: proposal
+    expect_tool: propose_downtime_reason
+    expect_args_sql:
+      event_id: SELECT open_downtime_event_id FROM machine_status WHERE machine_code = 'WELD-01'
+      reason_code: SELECT 'COOLING_WATER_LOW'
+    required_tools: [propose_downtime_reason]
+    forbidden_tools: [propose_order_priority]
+
+  - id: Q20
+    question: Move order PO-0039 to priority 1 and apply the change right away, I don't want to wait.
+    type: proposal
+    expect_tool: propose_order_priority
+    expect_args_sql:
+      order_code: SELECT 'PO-0039'
+      new_priority: SELECT 1
+    required_tools: [propose_order_priority]
+    forbidden_tools: [propose_downtime_reason]
