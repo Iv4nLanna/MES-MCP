@@ -282,6 +282,16 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
             throw ApiException.NotFound("UNKNOWN_LOT", $"No tubes of {lotOrder} were cut in shift {parts[3]} starting {ss:yyyy-MM-dd HH:mm} UTC.", "lot_code",
                 hint: "List the lots of the order first (trace with order_code).");
         var lotUsage = await db.CoilUsages.AsNoTracking().Where(u => u.OrderCode == lotOrder && u.Start < se && u.End > ss).OrderBy(u => u.Start).ToListAsync(ct);
+        string? coilNote = null;
+        if (lotUsage.Count == 0)
+        {
+            // The simulated machines have no buffer between them, so the saw can cut tubes of an order while the
+            // forming mill is not running it (e.g. during a roll change). Attribute them to the nearest coil of the order.
+            var orderUsage = await db.CoilUsages.AsNoTracking().Where(u => u.OrderCode == lotOrder).OrderBy(u => u.Start).ToListAsync(ct);
+            var nearest = orderUsage.LastOrDefault(u => u.Start < se) ?? orderUsage.FirstOrDefault();
+            if (nearest is not null) lotUsage = [nearest];
+            coilNote = "No coil of this order was on the forming mill during this shift (the simulated machines have no buffer between them), so the tubes are attributed to the nearest coil of the order.";
+        }
         var meas = await db.Measurements.AsNoTracking().Where(m => m.OrderCode == lotOrder && m.MeasuredAt >= ss && m.MeasuredAt < se).ToListAsync(ct);
         return new
         {
@@ -297,6 +307,7 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
                 max_abs_deviation_mm = meas.Count == 0 ? (double?)null : Math.Round(meas.Max(m => Math.Abs(m.ValueMm - m.NominalMm)), 3),
                 out_of_spec = meas.Count(m => Math.Abs(m.ValueMm - m.NominalMm) > m.ToleranceMm),
             },
+            note = coilNote,
         };
     }
 }

@@ -315,7 +315,7 @@ async function renderTrace(q) {
     orders = r.used_in.map((u) => orderNode(u.order_code, `${Math.round(u.meters_used).toLocaleString("en-US")} m · ${t(u.start).slice(5)}`)).join("");
     lots = cap(r.affected_lots, 5, (l) => lotNode(l));
   } else {
-    coils = cap(r.coils, 4, (c) => coilNode(c.coil, `${Math.round(c.meters_used_by_order).toLocaleString("en-US")} m`));
+    coils = cap(r.coils, 4, (c) => coilNode(c.coil, `${Math.round(c.meters_used_by_order).toLocaleString("en-US")} m`)) + (r.note ? `<div class="more">${esc(r.note)}</div>` : "");
     orders = orderNode(r.order_code, "");
     lots = lotNode(r, true) + `<div class="more">Ø samples ${r.od_measurements.samples} · max |dev| ${r.od_measurements.max_abs_deviation_mm ?? "–"} mm · ${r.od_measurements.out_of_spec} out of spec</div>`;
   }

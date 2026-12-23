@@ -81,4 +81,18 @@ public class IndustryApiTests(MesFixture f)
         var none = await Get("/api/trace", HttpStatusCode.BadRequest);
         Assert.Equal("ONE_KEY_REQUIRED", none.GetProperty("error_code").GetString());
     }
+
+    [Fact]
+    public async Task Every_lot_traces_back_to_at_least_one_coil()
+    {
+        foreach (var order in f.Dataset.Orders.Where(o => f.Dataset.CoilUsages.Any(u => u.OrderCode == o.Code)))
+        {
+            var byOrder = await Get($"/api/trace?order_code={order.Code}");
+            foreach (var lot in byOrder.GetProperty("lots").EnumerateArray())
+            {
+                var byLot = await Get($"/api/trace?lot_code={lot.GetProperty("lot_code").GetString()}");
+                Assert.True(byLot.GetProperty("coils").GetArrayLength() > 0, $"{lot.GetProperty("lot_code").GetString()} has no coil");
+            }
+        }
+    }
 }
