@@ -1,6 +1,46 @@
 # MES-MCP in detail
 
-Back to the [README](../README.md).
+Back to the [README](../README.md). How the pieces work together (tools, approvals, agent, assistant, eval, tests) is in [how-it-works.md](how-it-works.md).
+
+## Getting started in detail
+
+```bash
+docker compose up --build
+```
+
+| What | Where |
+|---|---|
+| Dashboard (read-only + approval panel) | http://localhost:8080 |
+| MES REST API | http://localhost:8080/api/clock |
+| MCP endpoint (Streamable HTTP) | http://localhost:5100/mcp |
+| PostgreSQL | localhost:5432, db `mes`, user `mes` |
+| Traces (Jaeger) | http://localhost:16686 |
+| MQTT broker (shop floor) | localhost:1883, topics `tubemill/plant-1/line-1/#` |
+
+The simulator replays 14 days of history on start-up (seed 42): orders over REST, then 2,557 machine events over MQTT, which takes a few seconds. The plant clock is **fixed at 2026-01-15 10:00 UTC**, so "yesterday" is always 2026-01-14 and every answer is reproducible. The local demo keys are defaults in `docker-compose.yml` (`local-approver-key` is the approval key); override them with a `.env` file (see [`.env.example`](../.env.example)).
+
+**Claude Code** (HTTP):
+
+```bash
+claude mcp add --transport http tube-mes http://localhost:5100/mcp
+```
+
+**Claude Desktop** (stdio, the server runs as a process). Add to `claude_desktop_config.json`, with the stack already running:
+
+```json
+{
+  "mcpServers": {
+    "tube-mes": {
+      "command": "docker",
+      "args": ["compose", "-f", "/absolute/path/to/MES-MCP/docker-compose.yml", "run", "--rm", "-T", "mcp", "--stdio"]
+    }
+  }
+}
+```
+
+**MCP Inspector:** `npx @modelcontextprotocol/inspector`, transport *Streamable HTTP*, URL `http://localhost:5100/mcp`.
+
+Then ask: *"Why did the welding machine's OEE drop yesterday?"*
 
 ## Where this sits in ISA-95
 
@@ -164,5 +204,5 @@ eval/                   questions, SQL oracle, runner, prices, results
 tests/                  unit and integration tests
 scripts/                smoke test, trace check, Playwright dashboard check, demo video recorder
 deploy/                 Mosquitto config
-docs/                   images, demo video, deploy guide
+docs/                   how it works, details, deploy guide, images, demo video
 ```
