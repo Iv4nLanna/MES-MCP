@@ -300,7 +300,7 @@ async function renderTrace(q) {
   const res = await fetch(`/api/trace?${key}=${enc(q)}`);
   const r = await res.json();
   if (!res.ok) { $("trace").innerHTML = `<p class="err">${esc(r.error_code)}: ${esc(r.message)}${r.hint ? " " + esc(r.hint) : ""}</p>`; return; }
-  const coilNode = (c, extra = "", focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(c.coil_id)}"><div class="top"><b>${esc(c.coil_id)}</b><span class="sub">${extra}</span></div><div class="sub">heat ${esc(c.heat_number)} · ${esc(c.supplier)}</div></button>`;
+  const coilNode = (c, extra = "", focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(c.coil_id)}"><div class="top"><b>${esc(c.coil_id)}</b><span class="sub">${extra}</span></div><div class="sub">${esc(c.heat_number)} · ${esc(c.supplier)}</div></button>`;
   const lotNode = (l, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(l.lot_code)}"><b>${esc(l.lot_code)}</b><div class="sub">${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</div></button>`;
   const orderNode = (o, sub, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(o)}"><b>${esc(o)}</b><div class="sub">${esc(sub ?? "")}</div></button>`;
   const cap = (arr, n, fn) => arr.slice(0, n).map(fn).join("") + (arr.length > n ? `<div class="more">+ ${arr.length - n} more</div>` : "");

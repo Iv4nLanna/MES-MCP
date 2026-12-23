@@ -28,7 +28,7 @@ async function mcp(name, args) {
 }
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1, colorScheme: "dark" });
 const frames = [];
 async function frame(seconds) {
   const file = `${OUT}/${String(frames.length).padStart(3, "0")}.png`;
@@ -55,68 +55,93 @@ const scrollTo = (sel, block = "start") => page.evaluate(([s, b]) => document.qu
 
 await page.goto(BASE, { waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]");
-await page.evaluate(() => document.querySelector(".top").style.position = "relative");
+await page.evaluate(() => (document.querySelector("header.bar").style.position = "relative"));
+const N = 8;
 
 // 1. Live view
-await caption("1/6", "A simulated tube mill, live from the MES (fictional data, seed 42)", "The welder WELD-01 is stopped and nobody has recorded why.");
-await frame(3.2);
+await caption(`1/${N}`, "A simulated tube mill, live from the MES (fictional data, seed 42)", "The welder WELD-01 is stopped and nobody has recorded why. Below: what each machine did in the last 24 hours.");
+await frame(3.6);
 
 // 2. The question an AI answers through MCP
 const clock = (await mcp("get_plant_clock", {})).body;
 const y = clock.yesterday;
 const oee = (await mcp("get_oee", { machine_code: "WELD-01", from: y.from, to: y.to, granularity: "shift" })).body;
+const total = oee.machines[0].total;
 const worst = oee.machines[0].buckets.reduce((a, b) => (b.oee.oee < a.oee.oee ? b : a));
 const causes = (await mcp("get_top_downtime_causes", { machine_code: "WELD-01", from: y.from, to: y.to, top: 1 })).body.causes[0];
-await scrollTo("#kpi-h");
-await caption("2/6", "Ask the AI: \"Why did the welder's OEE drop yesterday?\"",
-  `get_oee(WELD-01, yesterday) -> ${(oee.machines[0].total.oee * 100).toFixed(1)}%, worst: ${worst.label} at ${(worst.oee.oee * 100).toFixed(1)}%\n` +
+await scrollTo("#perf-h");
+await caption(`2/${N}`, "Ask the AI: \"Why did the welder's OEE drop yesterday?\"",
+  `get_oee(WELD-01, yesterday) -> ${(total.oee * 100).toFixed(1)}%, worst: ${worst.label} at ${(worst.oee.oee * 100).toFixed(1)}%\n` +
   `get_top_downtime_causes(WELD-01, yesterday) -> ${causes.reason_code}: ${causes.events} stops, ${causes.minutes} min`);
 await frame(4.2);
+await scrollTo("#loss-h");
+const L = total.losses;
+await caption(`2/${N}`, "Where the minutes went: stops, slow running, scrap",
+  `get_oee -> of ${L.planned_production_minutes} planned min: ${L.availability_loss_minutes} stopped, ${Math.round(L.performance_loss_minutes)} slow, ${Math.round(L.quality_loss_minutes)} scrap, ${Math.round(L.fully_productive_minutes)} productive`);
+await frame(3.6);
 await scrollTo("#heat-h", "start");
 const cells = page.locator('#heat rect.hc[data-r="1"]');
 const box = await cells.nth(16).boundingBox();
 await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 await page.waitForTimeout(150);
+await caption(`2/${N}`, "Shift B (14:00-22:00) is where it happened", `get_oee(WELD-01, yesterday, granularity=shift) -> ${worst.label}: ${worst.oee.unplanned_downtime_minutes} min stopped, ${worst.oee.scrap_qty} scrap`);
 await frame(3.2);
 await page.mouse.move(5, 5);
 
-// 3. Propose (changes nothing)
+// 3. Quality: SPC + genealogy
+const now = clock.now, from24 = new Date(Date.parse(now) - 24 * 3600e3).toISOString().replace(".000Z", "Z");
+const spc = (await mcp("get_spc_chart", { from: from24, to: now })).body;
+const last = spc.violations.at(-1);
+const running = (await mcp("list_production_orders", { status: "in_progress", limit: 1 })).body.orders[0].order_code;
+const trace = (await mcp("trace_material", { order_code: running })).body;
+await scrollTo("#quality-h");
+await page.evaluate(() => window.scrollBy(0, -16));
+await caption(`3/${N}`, "\"Is the tube diameter OK? Where did this steel come from?\"",
+  `get_spc_chart(last 24 h) -> in_control=${spc.in_control}, ${spc.violations.length} alarms, last ${last.at.slice(11, 16)} ${last.rule} +${last.deviation_mm} mm (spec ±${spc.usl_mm}), Cpk ${spc.cpk}\n` +
+  `trace_material(${running}) -> ${trace.coils.length} coils, heats ${trace.heats.join(", ")}, ${trace.lots.length} lots`);
+await frame(4.8);
+
+// 4. Propose (changes nothing)
 const status = (await mcp("get_machine_status", { machine_code: "WELD-01" })).body;
 const eventId = status.machines[0].open_downtime.event_id;
 const proposal = (await mcp("propose_downtime_reason", { event_id: eventId, reason_code: "COOLING_WATER_LOW", note: "Operator reports low flow on the cooling circuit" })).body;
 const changeId = proposal.change_id;
 await scrollTo("#approvals", "start");
+await page.evaluate(() => window.scrollBy(0, -16));
 await page.waitForSelector(`.change[data-id="${changeId}"]`, { timeout: 10000 });
-await caption("3/6", "The operator tells the AI the cause. The AI can only PROPOSE the change",
+await caption(`4/${N}`, "The operator tells the AI the cause. The AI can only PROPOSE the change",
   `propose_downtime_reason(event ${eventId}, COOLING_WATER_LOW) -> ${proposal.status}, change ${changeId.slice(0, 8)}... (nothing changed yet)`);
 await frame(4.2);
 
-// 4. Apply without approval: blocked by the server
+// 5. Apply without approval: blocked by the server
 const blocked = await mcp("apply_change", { change_id: changeId });
-await caption("4/6", "The AI tries to apply it right away: the server refuses",
+await caption(`5/${N}`, "The AI tries to apply it right away: the server refuses",
   `apply_change(${changeId.slice(0, 8)}...) -> ${blocked.body.error_code}: ${blocked.body.message}`);
 await frame(4.2);
 
-// 5. A human approves with a key the AI never has
+// 6. A human approves with a key the AI never has
 await page.fill("#appr-name", "supervisor-demo");
 await page.fill("#appr-key", APPROVER_KEY);
-await caption("5/6", "A supervisor reviews before/after and approves in the MES", "The approver key lives only with people. The MCP server only holds the 'mcp' key, which cannot approve.");
-await frame(2.6);
+await caption(`6/${N}`, "A supervisor reviews before/after and approves in the MES", "The approver key lives only with people. The MCP server only holds the 'mcp' key, which cannot approve.");
+await frame(2.8);
 await page.locator(`.change[data-id="${changeId}"] .approve`).click();
 await page.waitForSelector(`.change[data-id="${changeId}"]`, { state: "detached", timeout: 10000 });
 
-// 6. Apply now works, and the audit log has who/approver/before/after
+// 7. Apply now works, and the audit log has who/approver/before/after
 const applied = await mcp("apply_change", { change_id: changeId });
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]");
-await page.evaluate(() => document.querySelector(".top").style.position = "relative");
-await scrollTo("#audit-h", "center");
-await caption("6/6", "Now apply_change runs, in one transaction with the audit entry",
+await page.evaluate(() => (document.querySelector("header.bar").style.position = "relative"));
+await scrollTo("#audit-h", "start");
+await page.evaluate(() => window.scrollBy(0, -16));
+await caption(`7/${N}`, "Now apply_change runs, in one transaction with the audit entry",
   `apply_change(${changeId.slice(0, 8)}...) -> applied=${applied.body.applied}, audit entry #${applied.body.audit_entry_id}: who, approver, before -> after`);
 await frame(4.4);
+
+// 8. Back on the line
 await page.evaluate(() => window.scrollTo(0, 0));
-await caption("6/6", "The stop on WELD-01 now has its reason, recorded by the AI and approved by a human", "github.com/Iv4nLanna/MES-MCP");
-await frame(3.4);
+await caption(`8/${N}`, "The stop on WELD-01 now has its reason, recorded by the AI and approved by a human", "15 MCP tools · OEE, losses, SPC, genealogy, shift handover · github.com/Iv4nLanna/MES-MCP");
+await frame(3.6);
 
 writeFileSync(`${OUT}/frames.json`, JSON.stringify(frames, null, 1));
 await browser.close();

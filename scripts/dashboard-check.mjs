@@ -11,7 +11,7 @@ const OUT = process.env.OUT ?? "docs/images";
 const assert = (cond, msg) => { if (!cond) { throw new Error("CHECK FAILED: " + msg); } console.log("ok -", msg); };
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
