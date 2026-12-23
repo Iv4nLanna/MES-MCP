@@ -148,18 +148,21 @@ A deterministic, minute-by-minute simulation of a three-machine line (roll formi
 | Tracing exported only when configured | Zero cost in tests; one environment variable turns it on |
 | Dashboard in the ISA-101 high-performance HMI style | Grey for normal, red for "act now", amber for "look at this". When everything is colourful, nothing stands out; here the one stop that needs a person is the only amber card on the line |
 | Tabs instead of one long page | A supervisor checks the six KPIs first, then opens one area. Alarm and pending badges on the tabs show where to look |
+| Procedure search with PostgreSQL full-text, not embeddings | Seven short SOPs in the operators' words: keyword search with stemming finds the right section, runs in the database the MES already has, and needs no model or API call. Answers cite the section, so a wrong match is easy to spot |
+| The assistant uses MCP, like any other client | Same tools, same limits: it cannot do anything the `mcp` key cannot, and its proposals carry its own name in the audit log |
 
 ## Repository layout
 
 ```
 src/TubeMes.Domain      entities, OEE and loss calculator, SPC, catalog (fictional master data)
 src/TubeMes.Simulator   deterministic generator (machines, coils, gauge), REST loader and MQTT replay
-src/TubeMes.Api         mini-MES REST API, MQTT shop-floor adapter, approvals, audit, dashboard (wwwroot)
+src/TubeMes.Api         mini-MES REST API, MQTT shop-floor adapter, approvals, audit, procedures (SOPs + full-text search),
+                        operator assistant endpoint, dashboard (wwwroot)
 src/TubeMes.Mcp         MCP server (HTTP and --stdio), tools over the API
-src/TubeMes.Agent       alarm agent: detection, investigation loop, Claude model
+src/TubeMes.Agent       alarm agent and operator assistant: detection, tool loops with their rules, Claude model
 eval/                   questions, SQL oracle, runner, prices, results
 tests/                  unit and integration tests
-scripts/                smoke test, trace check, Playwright dashboard check, demo GIF recorder
+scripts/                smoke test, trace check, Playwright dashboard check, demo video recorder
 deploy/                 Mosquitto config
-docs/                   images, deploy guide
+docs/                   images, demo video, deploy guide
 ```

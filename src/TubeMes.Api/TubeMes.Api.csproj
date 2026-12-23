@@ -3,6 +3,12 @@
   <ItemGroup>
     <ProjectReference Include="..\TubeMes.Domain\TubeMes.Domain.csproj" />
     <ProjectReference Include="..\TubeMes.Simulator\TubeMes.Simulator.csproj" />
+    <ProjectReference Include="..\TubeMes.Agent\TubeMes.Agent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Fictional operating procedures, searched by the operator assistant (see Procedures.cs). -->
+    <EmbeddedResource Include="Procedures\*.md" LogicalName="procedures/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

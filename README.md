@@ -12,8 +12,8 @@ On a shop floor the answers live in the MES, behind screens, reports and SQL. Th
 
 | | |
 |---|---|
-| **16 MCP tools** | 12 reads (OEE and losses, stops, SPC, genealogy, shift report...) and 4 writes that can only propose, or apply what a person approved |
-| **99 automated tests** | 61 unit and 38 integration tests against real PostgreSQL and MQTT containers, plus a Playwright check of the dashboard, on every push |
+| **17 MCP tools** | 13 reads (OEE and losses, stops, SPC, genealogy, shift report, plant procedures...) and 4 writes that can only propose, or apply what a person approved |
+| **109 automated tests** | 67 unit and 42 integration tests against real PostgreSQL and MQTT containers, plus a Playwright check of the dashboard, on every push |
 | **1 command** | `docker compose up` starts the MES, the MCP server, the line simulator, an MQTT broker and a trace viewer |
 
 The evaluation with Claude (20 questions, expected answers computed from the database) is ready but **has not been run yet**, so no accuracy, latency or cost figures are claimed. See [Evaluation](#evaluation).
@@ -76,6 +76,7 @@ Then ask: *"Why did the welding machine's OEE drop yesterday?"*
 - **An MCP server** with clear tools (units, formats, errors the model can fix) that only talks to the MES API.
 - **Safe writes:** two steps, approval with a key the AI never has, expiry, tamper and stale-data checks, audit log. [How](#safe-writes-approval-enforced-by-the-server)
 - **An alarm agent:** when SPC or a long unexplained stop raises an alarm, Claude investigates through MCP and leaves one proposal for a person. [How](#alarm-agent)
+- **An operator assistant in the dashboard:** a chat that answers from the plant's procedures (RAG with cited sections) and the live MES through MCP, plus a guided tour of the screen that needs no AI. [How](#operator-assistant)
 - **A shop floor over MQTT:** the simulator publishes machine events like a PLC gateway; the MES subscribes. [Details](docs/details.md#shop-floor-over-mqtt-isa-95-level-2)
 - **Tracing:** each tool call is one OpenTelemetry trace from MCP to SQL, in Jaeger. [Details](#tracing)
 - **An evaluation harness** whose expected answers come from SQL, not from a text file. [How](#evaluation)
@@ -213,6 +214,25 @@ ANTHROPIC_API_KEY=... docker compose --profile agent up     # investigate every 
 
 The tests replace Claude with a scripted model, so the rules above are checked in CI for free: offered tools, refused writes, one proposal per alarm, the turn limit, and an end-to-end run through the real MCP server and MES where both alarms become pending proposals and nothing changes until approval.
 
+## Operator assistant
+
+A side panel in the dashboard (the **Assistant** button) for the people on the line.
+
+- **Guided tour, no AI:** ten steps that highlight each part of the screen and say how to read it. It works on any deployment, with no key.
+- **Procedures with sources (RAG):** seven fictional SOPs in [`src/TubeMes.Api/Procedures`](src/TubeMes.Api/Procedures) (coil change, impeder failure, reading the SPC chart, classifying stops, quality holds, approvals, using the dashboard), split into sections and searched with **PostgreSQL full-text search** (weighted `tsvector`, GIN index, `ts_rank`). For a few dozen short sections in the operators' own words that finds the right section without an embedding model or an extra service; pgvector would be the next step for a large corpus. The MCP tool `search_procedures` exposes the same search, and every answer cites the sections it used, e.g. `[SOP-02 §3]`, which open in place.
+- **Chat with Claude, when the server has a key:** the assistant uses the same MCP server as any client, under its own name (`operator-copilot`). Enforced in code: `apply_change` is never offered and is refused if called, one proposal per question, a turn limit, at most two runs at a time. A proposal lands in the Approvals tab like any other, and only a supervisor can approve it.
+- **Without a key** the panel says so, and questions return the matching procedure sections instead of a generated answer.
+
+![The assistant without an AI key: the question returns the impeder procedure, with the cited section open](docs/images/assistant.png)
+
+<sub>[Guided tour, step 6 of 10](docs/images/tour.png)</sub>
+
+```bash
+ANTHROPIC_API_KEY=... docker compose up    # the assistant answers with Claude (uses your tokens); without the key it searches the procedures
+```
+
+<sub>The chat with a real Claude model has not been run for this repository yet. The tests replace Claude with a scripted model: from the dashboard endpoint through the real MCP server to the MES, the answer cites the SOP section it used, the proposal is PENDING under `operator-copilot`, `apply_change` is refused and nothing changes. On a public deployment leave the key unset, or anyone with the link spends your tokens.</sub>
+
 ## MCP tools
 
 | Tool | Kind | What it returns |
@@ -228,6 +248,7 @@ The tests replace Claude with a scripted model, so the rules above are checked i
 | `get_shift_report` | read | Shift handover: OEE and losses per machine, stops, unclassified stops, top causes, lots, SPC alarms |
 | `get_spc_chart` | read | Outer diameter at the saw: points, mean, sigma, control and spec limits in mm, Cpk, rule violations |
 | `trace_material` | read | Genealogy by `order_code`, `coil_id` or `lot_code`: coils (heat, supplier, metres used), orders and lots |
+| `search_procedures` | read | Plant procedures (SOPs): the best matching sections with their text and a ref to cite, e.g. `SOP-02 §3` |
 | `propose_downtime_reason` | write, step 1 | **Changes nothing.** Preview (before/after) + `change_id` |
 | `propose_order_priority` | write, step 1 | **Changes nothing.** Preview with queue position before/after + `change_id` |
 | `propose_lot_hold` | write, step 1 | **Changes nothing.** Proposes a quality hold on a tube lot, with the evidence as the reason |
@@ -271,9 +292,9 @@ Every MCP tool call is one trace from the MCP request to the SQL it caused, acro
 
 ## Tests and CI
 
-- **61 unit tests:** simulator determinism and physics, OEE math and losses, SPC math and rules, timeline segments, coil metres, lot codes, shift boundaries, input validation, payload hash, MQTT topics and payloads, alarm-agent rules, eval grader.
-- **38 integration tests** with a real PostgreSQL and a real Mosquitto broker (Testcontainers): the MQTT-loaded MES answers exactly like a REST-loaded twin, and duplicate or malformed messages change nothing; the alarm agent (scripted model) turns both alarms into pending proposals through the real MCP server and changes nothing; a lot hold needs approval like every write; the hosted-demo mode loads the history once; OEE from the API equals an independent calculation from the raw dataset; timeline, shift report, SPC and genealogy agree with the dataset, and every lot traces back to a coil; the MCP server, driven by the SDK's `McpClient`, answers the "why" question; **a write without approval is blocked and changes nothing**; the AI key cannot approve; stale, rejected and expired changes are refused; audit entries have who/approver/before/after.
-- **Playwright check** of the dashboard ([`scripts/dashboard-check.mjs`](scripts/dashboard-check.mjs)): KPI strip (only the alarm KPI is red), tabs with alarm and pending badges, line, Gantt, loss waterfall, SPC alarm, click-through genealogy and shift cards render, the light theme persists, the approval flow works end to end, an alarm-agent proposal is marked and a held lot shows in genealogy, no console errors, no horizontal overflow at 420 px on any tab.
+- **67 unit tests:** simulator determinism and physics, OEE math and losses, SPC math and rules, timeline segments, coil metres, lot codes, shift boundaries, input validation, payload hash, MQTT topics and payloads, alarm-agent and assistant rules, SOP parsing, eval grader.
+- **42 integration tests** with a real PostgreSQL and a real Mosquitto broker (Testcontainers): the MQTT-loaded MES answers exactly like a REST-loaded twin, and duplicate or malformed messages change nothing; the alarm agent (scripted model) turns both alarms into pending proposals through the real MCP server and changes nothing; the operator assistant (scripted model) answers through MCP with a cited SOP section and can only propose, and without a key it falls back to procedure search; a lot hold needs approval like every write; the hosted-demo mode loads the history once; OEE from the API equals an independent calculation from the raw dataset; timeline, shift report, SPC and genealogy agree with the dataset, and every lot traces back to a coil; the MCP server, driven by the SDK's `McpClient`, answers the "why" question; **a write without approval is blocked and changes nothing**; the AI key cannot approve; stale, rejected and expired changes are refused; audit entries have who/approver/before/after.
+- **Playwright check** of the dashboard ([`scripts/dashboard-check.mjs`](scripts/dashboard-check.mjs)): KPI strip (only the alarm KPI is red), tabs with alarm and pending badges, line, Gantt, loss waterfall, SPC alarm, click-through genealogy and shift cards render, the light theme persists, the approval flow works end to end, an alarm-agent proposal is marked and a held lot shows in genealogy, the assistant answers from the procedures without a key, the guided tour highlights all ten steps on screen, no console errors, no horizontal overflow at 420 px on any tab.
 - **GitHub Actions:** build, unit and integration tests, then `docker compose up --build` from scratch with a smoke test, a check that the MQTT load finished and that one MCP tool call is a complete trace in Jaeger, the alarm agent in detection-only mode, and the eval dry run.
 
 ## Limitations and next steps
@@ -281,7 +302,7 @@ Every MCP tool call is one trace from the MCP request to the SQL it caused, acro
 - **Out of scope by design:** a full frontend (the dashboard is a thin, read-mostly page), full authentication (API keys only separate roles), connecting real machines, and model training.
 - The demo broker allows anonymous clients and listens on 127.0.0.1 only. A plant would use TLS and per-device credentials.
 - The simulator replays history and then stops; the clock is fixed, so there is no live stream after the replay. The adapter would keep applying new events if a device published them.
-- The alarm agent has not been run with a real Claude model yet; its thresholds (3-sigma SPC rule, 10-minute stop) are fixed, and it handles two alarm types.
+- The alarm agent and the operator assistant have not been run with a real Claude model yet; its thresholds (3-sigma SPC rule, 10-minute stop) are fixed, and it handles two alarm types.
 - The schema is created with `EnsureCreated`; a real system would use EF Core migrations.
 - One line, three machines, three fixed shifts in UTC; no time zones, calendars or holidays.
 - Machines are simulated independently (no buffer model between them). The saw can therefore cut the first tubes of an order while the forming mill is still on a roll change; genealogy attributes those tubes to the nearest coil of the order and says so.

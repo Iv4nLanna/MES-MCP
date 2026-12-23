@@ -22,6 +22,7 @@
       <button role="tab" type="button" data-tab="approvals" aria-selected="false">Approvals<span class="tab-count" id="flag-approvals" hidden></span></button>
     </nav>
     <div class="clock"><span class="dot live" aria-hidden="true"></span><span id="clock">-</span><span class="sep">·</span><span id="shift">-</span>
+      <button id="copilot-open" class="assist-btn" type="button" aria-controls="copilot" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 10h.01M12 10h.01M16 10h.01" stroke-linecap="round"/></svg><span>Assistant</span></button>
       <button id="theme" class="theme-btn" type="button" aria-label="Switch light or dark theme" title="Light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button></div>
   </header>
 
@@ -121,6 +122,20 @@
 
   <footer>MES-MCP · fictional plant · <a href="/api/clock">REST API</a> · MCP at <code>:5100/mcp</code></footer>
   <div id="tooltip" class="tooltip" role="status" hidden></div>
+  <aside id="copilot" class="copilot" aria-label="Operator assistant" aria-hidden="true">
+    <div class="cp-head">
+      <div><div class="cp-title">Operator assistant</div><div id="cp-mode" class="cp-mode">checking…</div></div>
+      <button id="copilot-close" class="theme-btn" type="button" aria-label="Close the assistant">✕</button>
+    </div>
+    <div id="cp-log" class="cp-log" aria-live="polite"></div>
+    <div id="cp-chips" class="cp-chips"></div>
+    <form id="cp-form" class="cp-form" autocomplete="off">
+      <input id="cp-q" maxlength="600" aria-label="Your question" placeholder="Ask about the line or a procedure">
+      <button class="btn approve" type="submit">Ask</button>
+    </form>
+  </aside>
+  <div id="tour-hole" class="tour-hole" hidden></div>
+  <div id="tour-pop" class="tour-pop" role="dialog" aria-live="polite" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>

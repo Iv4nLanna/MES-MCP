@@ -540,6 +540,130 @@ $("theme").addEventListener("click", () => {
 });
 showTab(location.hash.slice(1), false);
 
+// ---------- operator assistant (chat) ----------
+// The chat goes to /api/copilot/chat: with an AI key on the server, Claude answers through the MCP tools and the plant
+// procedures and can only propose changes; without one, the same box searches the procedures. The tour below needs no AI.
+const chat = [];
+let cpReady = false;
+function openCopilot(open = true) {
+  const el = $("copilot");
+  el.classList.toggle("open", open);
+  el.setAttribute("aria-hidden", String(!open));
+  $("copilot-open").setAttribute("aria-expanded", String(open));
+  if (open) { initCopilot(); setTimeout(() => $("cp-q").focus(), 250); }
+}
+async function initCopilot() {
+  if (cpReady) return;
+  cpReady = true;
+  const st = await get("/api/copilot/status").catch(() => ({ ai: false, message: "The assistant is not reachable." }));
+  $("cp-mode").textContent = st.ai ? `AI on · ${st.model}` : "Search only · no AI key";
+  $("cp-mode").classList.toggle("on", !!st.ai);
+  addMsg("assistant", { answer: `Hi! I can explain this screen and the plant procedures${st.ai ? ", and look things up in the MES for you. I can propose a change, but only a supervisor can approve it." : ". " + st.message}`, citations: [], tools_used: [], proposals: [] }, true);
+  $("cp-chips").innerHTML = [["tour", "Show me around"], ["ask", "Why is the welder stopped?"], ["ask", "How do I read the SPC chart?"], ["ask", "The impeder is overheating, what do I do?"]]
+    .map(([k, t]) => `<button type="button" class="chip ${k === "tour" ? "tour" : ""}" data-k="${k}">${k === "tour" ? "▶ " : ""}${esc(t)}</button>`).join("");
+  $("cp-chips").querySelectorAll(".chip").forEach((b) => b.addEventListener("click", () => (b.dataset.k === "tour" ? startTour() : ask(b.textContent))));
+}
+function fmt(text) {
+  // Escape, then light formatting: **bold**, line breaks, and [SOP-02 §3] refs as buttons that open the cited section.
+  return esc(text).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\n/g, "<br>")
+    .replace(/\[?(SOP-\d+ §\d+)\]?/g, (_, ref) => `<button type="button" class="ref" data-ref="${ref}">${ref}</button>`);
+}
+function addMsg(role, r, intro = false) {
+  const div = document.createElement("div");
+  div.className = `msg ${role}`;
+  if (role === "user") div.textContent = r;
+  else {
+    const cites = (r.citations || []).map((c) => `<details class="cite" data-ref="${esc(c.ref)}"><summary><b>${esc(c.ref)}</b> ${esc(c.heading)} <span class="muted">· ${esc(c.sop_title)}</span></summary><p>${esc(c.text)}</p></details>`).join("");
+    const props = (r.proposals || []).map((id) => `<button type="button" class="prop" data-id="${esc(id)}">Proposal ${esc(id.slice(0, 8))}… waits for a supervisor · open Approvals →</button>`).join("");
+    const tools = (r.tools_used || []).length && !intro ? `<div class="tools">Looked at: ${r.tools_used.map(esc).join(", ")}</div>` : "";
+    div.innerHTML = `<div class="txt">${fmt(r.answer || "")}</div>${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}${cites ? `<div class="cites">${cites}</div>` : ""}${props}${tools}`;
+    div.querySelectorAll(".ref").forEach((b) => b.addEventListener("click", () => { const d = div.querySelector(`details[data-ref="${b.dataset.ref}"]`); if (d) { d.open = true; d.scrollIntoView({ block: "nearest", behavior: "smooth" }); } }));
+    div.querySelectorAll(".prop").forEach((b) => b.addEventListener("click", () => { showTab("approvals"); if (innerWidth < 900) openCopilot(false); }));
+  }
+  $("cp-log").appendChild(div);
+  $("cp-log").scrollTop = $("cp-log").scrollHeight;
+  return div;
+}
+async function ask(q) {
+  q = q.trim();
+  if (!q) return;
+  $("cp-q").value = "";
+  addMsg("user", q);
+  chat.push({ role: "user", text: q.slice(0, 600) });
+  const wait = addMsg("assistant", { answer: "…" });
+  wait.classList.add("thinking");
+  try {
+    const res = await fetch("/api/copilot/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ messages: chat.slice(-12) }) });
+    const r = await res.json();
+    wait.remove();
+    if (!res.ok) { addMsg("assistant", { answer: r.message || "Something went wrong.", error: r.error_code }); chat.pop(); return; }
+    addMsg("assistant", r);
+    if (r.answer) chat.push({ role: "assistant", text: r.answer.slice(0, 600) });
+    if (r.proposals?.length) { await renderPending(); renderKpis(); }
+  } catch (e) { wait.remove(); addMsg("assistant", { answer: "The assistant is not reachable.", error: String(e.message || e) }); chat.pop(); }
+}
+$("copilot-open").addEventListener("click", () => openCopilot(!$("copilot").classList.contains("open")));
+$("copilot-close").addEventListener("click", () => openCopilot(false));
+$("cp-form").addEventListener("submit", (e) => { e.preventDefault(); ask($("cp-q").value); });
+
+// ---------- guided tour (no AI, works offline) ----------
+const TOUR = [
+  { tab: "line", sel: ".kpis", title: "Start with these six numbers", text: "Grey means normal. Amber needs attention, red means act now. Click a number to open the tab it belongs to." },
+  { tab: "line", sel: "section.hero", title: "The production line", text: "The three machines in line order: state, OEE today and the last hour. An amber card is a stop nobody explained yet: classify it (SOP-04)." },
+  { tab: "line", sel: "#gantt", up: "section", title: "The last 24 hours", text: "Each row is a machine. Grey is production (the shade changes with the order), red is a stop, amber a stop without a reason, hatched is planned maintenance. Hover a bar for details." },
+  { tab: "performance", sel: "#machines", title: "Yesterday's OEE", text: "OEE = availability × performance × quality. The badge compares with the day before; the line shows the last 14 days." },
+  { tab: "performance", sel: "#pareto", up: "section", title: "Where the time went", text: "Unplanned stop causes, biggest first. Fix the top bar and you win the most minutes." },
+  { tab: "quality", sel: "#spc", up: "section", title: "Is the process stable?", text: "Outer diameter against its control limits (dashed) and spec (dotted). A red point is an SPC alarm: the process changed, even if the tubes are still good (SOP-03)." },
+  { tab: "quality", sel: "#trace", up: "section", title: "Genealogy", text: "Type an order, coil or lot to see which steel coils went into which tubes. Click any box to follow it." },
+  { tab: "approvals", sel: "#approvals", title: "Nothing changes without a person", text: "The AI can only propose. A supervisor approves here with a key the AI never has (SOP-06)." },
+  { tab: "approvals", sel: "#audit", up: "section", title: "Audit log", text: "Every change: who proposed it, who approved it, and the values before and after." },
+  { tab: null, sel: "#copilot-open", title: "Ask the assistant", text: "Questions about this screen, the procedures or the line go here. You can restart this tour from it." },
+];
+let tourAt = -1;
+function tourTarget(step) { const el = document.querySelector(step.sel); return step.up ? el.closest(step.up) ?? el : el; }
+function startTour() { openCopilot(false); tourAt = 0; $("tour-hole").hidden = false; $("tour-pop").hidden = false; document.body.classList.add("touring"); showStep(); }
+function endTour() { tourAt = -1; $("tour-hole").hidden = true; $("tour-pop").hidden = true; document.body.classList.remove("touring"); }
+async function showStep() {
+  const step = TOUR[tourAt];
+  if (step.tab) showTab(step.tab);
+  const el = tourTarget(step);
+  el.scrollIntoView({ block: "center", behavior: REDUCED ? "auto" : "smooth" });
+  $("tour-pop").innerHTML = `<div class="tp-count">${tourAt + 1} / ${TOUR.length}</div><div class="tp-title">${esc(step.title)}</div><p>${esc(step.text)}</p>
+    <div class="tp-actions"><button type="button" class="btn reject" data-a="end">Close</button><span></span>
+      ${tourAt > 0 ? `<button type="button" class="btn reject" data-a="back">Back</button>` : ""}
+      <button type="button" class="btn approve" data-a="next">${tourAt === TOUR.length - 1 ? "Done" : "Next"}</button></div>`;
+  $("tour-pop").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => tourGo(b.dataset.a)));
+  await new Promise((r) => setTimeout(r, REDUCED ? 30 : 420)); // let the scroll settle
+  placeTour();
+  $("tour-pop").querySelector("[data-a=next]").focus({ preventScroll: true });
+}
+function tourGo(a) {
+  if (a === "end" || (a === "next" && tourAt === TOUR.length - 1)) return endTour();
+  tourAt += a === "back" ? -1 : 1;
+  showStep();
+}
+function placeTour() {
+  if (tourAt < 0) return;
+  const r = tourTarget(TOUR[tourAt]).getBoundingClientRect(), pad = 8, hole = $("tour-hole"), pop = $("tour-pop");
+  const hl = Math.max(3, r.left - pad), hr = Math.min(innerWidth - 3, r.right + pad); // keep the ring on screen
+  Object.assign(hole.style, { left: `${hl}px`, top: `${r.top - pad}px`, width: `${hr - hl}px`, height: `${r.height + 2 * pad}px` });
+  const pw = pop.offsetWidth, ph = pop.offsetHeight, gap = 16;
+  let top = r.bottom + pad + gap;
+  if (top + ph > innerHeight - 12) top = r.top - pad - gap - ph;          // above if no room below
+  if (top < 12) top = Math.max(12, Math.min(innerHeight - ph - 12, r.top + 16)); // inside the target if neither fits
+  const left = Math.min(innerWidth - pw - 12, Math.max(12, r.left + r.width / 2 - pw / 2));
+  Object.assign(pop.style, { left: `${left}px`, top: `${top}px` });
+}
+addEventListener("resize", placeTour);
+addEventListener("scroll", placeTour, { passive: true });
+addEventListener("keydown", (e) => {
+  if (tourAt >= 0 && e.key === "Escape") endTour();
+  else if (tourAt >= 0 && e.key === "ArrowRight") tourGo("next");
+  else if (tourAt >= 0 && e.key === "ArrowLeft" && tourAt > 0) tourGo("back");
+  else if (e.key === "Escape" && $("copilot").classList.contains("open")) openCopilot(false);
+});
+window.startTour = startTour;
+
 async function boot() {
   try { clock = await get("/api/clock"); }
   catch {

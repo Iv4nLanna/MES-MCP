@@ -54,11 +54,25 @@ public class McpServerTests(MesFixture f) : IAsyncLifetime
     {
         var tools = await _client.ListToolsAsync();
         var names = tools.Select(t => t.Name).ToHashSet();
-        Assert.Equal(16, names.Count);
-        foreach (var read in new[] { "get_plant_clock", "get_machine_status", "list_production_orders", "get_oee", "get_top_downtime_causes", "list_downtime_events", "list_downtime_reasons", "get_change_status", "get_machine_timeline", "get_shift_report", "get_spc_chart", "trace_material" })
+        Assert.Equal(17, names.Count);
+        foreach (var read in new[] { "get_plant_clock", "get_machine_status", "list_production_orders", "get_oee", "get_top_downtime_causes", "list_downtime_events", "list_downtime_reasons", "get_change_status", "get_machine_timeline", "get_shift_report", "get_spc_chart", "trace_material", "search_procedures" })
             Assert.True(tools.Single(t => t.Name == read).ProtocolTool.Annotations?.ReadOnlyHint, read);
         Assert.True(tools.Single(t => t.Name == "apply_change").ProtocolTool.Annotations?.DestructiveHint);
         Assert.All(tools, t => Assert.False(string.IsNullOrWhiteSpace(t.Description)));
+    }
+
+    [Fact]
+    public async Task Search_procedures_finds_the_impeder_sop_for_a_plain_question()
+    {
+        var (body, isError) = await Call("search_procedures", new() { ["query"] = "the welder impeder is overheating, what do I do?" });
+        Assert.False(isError);
+        var first = body.GetProperty("results")[0];
+        Assert.Equal("SOP-02", first.GetProperty("sop_id").GetString());
+        Assert.StartsWith("SOP-02 §", first.GetProperty("ref").GetString());
+
+        var (bad, badError) = await Call("search_procedures", new() { ["query"] = "x" });
+        Assert.True(badError);
+        Assert.Equal("INVALID_QUERY", bad.GetProperty("error_code").GetString());
     }
 
     [Fact]

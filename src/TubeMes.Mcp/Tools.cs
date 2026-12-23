@@ -137,6 +137,17 @@ public sealed class MesTools(MesClient mes)
         CancellationToken ct = default)
         => mes.GetAsync("/api/trace", new Dictionary<string, object?> { ["order_code"] = order_code, ["coil_id"] = coil_id, ["lot_code"] = lot_code }, ct);
 
+    [McpServerTool(Name = "search_procedures", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "Search plant procedures")]
+    [Description("Searches the plant's operating procedures (SOPs: coil change, impeder failure, reading the SPC chart, classifying stops, " +
+                 "quality holds, approvals, using the dashboard) and returns the best matching sections with their text, best first. " +
+                 "Use it for any 'how do I' or 'what should I do' question and cite the section by its ref, e.g. [SOP-02 §3]. " +
+                 "Ask in plain words (symptom, machine, reason code); the search matches any of the words.")]
+    public Task<CallToolResult> SearchProcedures(
+        [Description("What to look for, 2-300 characters, e.g. 'impeder overheating what to do'.")] string query,
+        [Description("Sections to return, 1-8. Default 4.")] int? top = null,
+        CancellationToken ct = default)
+        => mes.GetAsync("/api/procedures/search", new Dictionary<string, object?> { ["q"] = query, ["top"] = top }, ct);
+
     // ------------------------------------------------------------------ writes (two steps)
 
     [McpServerTool(Name = "propose_downtime_reason", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false, Title = "Propose stop reason")]

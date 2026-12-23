@@ -43,6 +43,10 @@ services:
       Mes__Mqtt__Host: mqtt
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_SERVICE_NAME: tube-mes-api
+      # Operator assistant in the dashboard: uses the MCP server; answers with Claude only if a key is set, else searches the procedures.
+      Mes__Copilot__McpUrl: http://mcp:8080/mcp
+      Mes__Copilot__Model: ${COPILOT_MODEL:-claude-opus-5-6}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     ports: ["8080:8080"]
 
   simulator:

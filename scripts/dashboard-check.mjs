@@ -160,6 +160,35 @@ assert(await page.evaluate(() => getComputedStyle(document.querySelector("#gantt
 assert(await page.evaluate(() => [...document.querySelectorAll(".draw")].every((l) => getComputedStyle(l).strokeDashoffset === "0px" || getComputedStyle(l).strokeDashoffset === "0")), "with reduced motion the SPC line and sparklines are fully drawn");
 await moving.close();
 
+// Operator assistant without an AI key: says so, and answers from the plant procedures with the section cited.
+await page.locator(".tabs [data-tab=line]").click();
+await page.locator("#copilot-open").click();
+await page.waitForFunction(() => document.querySelector("#cp-mode").textContent.includes("no AI key"));
+assert(true, "assistant panel opens and says the AI is off (no key in this check)");
+await page.locator("#cp-q").fill("The impeder is overheating, what do I do?");
+await page.locator("#cp-form button").click();
+await page.waitForSelector(".msg.assistant .cite");
+assert((await page.locator(".msg.assistant .cite summary b").first().textContent()).startsWith("SOP-02 §"), "procedure search cites the impeder SOP");
+await page.locator(".msg.assistant .cite").first().click();
+await page.screenshot({ path: `${OUT}/assistant.png` });
+
+// Guided tour: ten steps, each highlights its target on the right tab; works without AI.
+await page.locator(".chip.tour").click();
+const tourSteps = await page.evaluate(() => window.TOUR_LENGTH ?? document.querySelector("#tour-pop .tp-count").textContent.split("/")[1].trim());
+for (let i = 1; i <= Number(tourSteps); i++) {
+  await page.waitForFunction((n) => document.querySelector("#tour-pop .tp-count")?.textContent.startsWith(n + " /"), i);
+  await page.waitForTimeout(80);
+  const ok = await page.evaluate(() => {
+    const h = document.querySelector("#tour-hole").getBoundingClientRect(), p = document.querySelector("#tour-pop").getBoundingClientRect();
+    const onScreen = p.left >= 0 && p.top >= 0 && p.right <= innerWidth && p.bottom <= innerHeight;
+    return { onScreen, ring: h.width > 20 && h.height > 20 };
+  });
+  assert(ok.onScreen && ok.ring, `tour step ${i}: highlight shown and the card is on screen`);
+  if (i === 6) await page.screenshot({ path: `${OUT}/tour.png` });
+  await page.locator("#tour-pop [data-a=next]").click();
+}
+assert(await page.locator("#tour-pop").isHidden(), "tour closes after the last step");
+
 // Narrow screen.
 const mobile = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark", reducedMotion: "reduce" });
 await mobile.goto(BASE, { waitUntil: "networkidle" });

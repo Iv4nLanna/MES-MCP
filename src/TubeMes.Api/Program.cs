@@ -28,6 +28,9 @@ builder.Services.AddScoped<Queries>();
 builder.Services.AddScoped<ChangeService>();
 builder.Services.AddScoped<IngestService>();
 builder.Services.AddScoped<Industry>();
+builder.Services.AddScoped<Procedures>();
+var copilotOptions = builder.Configuration.GetSection("Mes:Copilot").Get<CopilotOptions>() ?? new CopilotOptions();
+builder.Services.AddSingleton<ICopilotBackend>(_ => McpCopilotBackend.FromConfig(copilotOptions));
 builder.Services.AddSingleton<ShopFloorState>();
 builder.Services.AddScoped<ShopFloorWriter>();
 builder.Services.Configure<MqttOptions>(builder.Configuration.GetSection("Mes:Mqtt"));
@@ -51,6 +54,8 @@ if (!string.IsNullOrWhiteSpace(builder.Configuration["OTEL_EXPORTER_OTLP_ENDPOIN
 var app = builder.Build();
 
 await Database.EnsureCreatedWithRetryAsync(app.Services, app.Logger);
+using (var scope = app.Services.CreateScope())
+    await scope.ServiceProvider.GetRequiredService<Procedures>().EnsureLoadedAsync();
 
 // Hosted demo: one container + a database, no simulator job and no broker. Loads the seeded history if the database is empty.
 if (app.Configuration.GetValue<bool>("Mes:Demo:SeedOnStart"))
@@ -112,6 +117,9 @@ api.MapGet("/spc", async (string? machine_code, string? characteristic, string? 
 api.MapGet("/trace", async (string? order_code, string? coil_id, string? lot_code, Industry s, CancellationToken ct) => Results.Ok(await s.TraceAsync(order_code, coil_id, lot_code, ct)));
 api.MapGet("/changes", async (string? status, int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.ListAsync(status, limit, ct)));
 api.MapGet("/changes/{id:guid}", async (Guid id, ChangeService s, CancellationToken ct) => Results.Ok(await s.GetAsync(id, ct)));
+api.MapGet("/procedures", () => Results.Ok(new { procedures = Procedures.List() }));
+api.MapGet("/procedures/search", async (string? q, int? top, Procedures p, CancellationToken ct) => Results.Ok(await p.SearchAsync(q, top, ct)));
+CopilotEndpoint.Map(api);
 api.MapGet("/audit", async (int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.AuditAsync(limit, ct)));
 
 // ---- step 1: propose (mcp key) ----

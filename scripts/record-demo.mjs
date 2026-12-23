@@ -124,7 +124,7 @@ async function install() {
   await page.evaluate((css) => {
     const st = document.createElement("style"); st.textContent = css; document.head.appendChild(st);
     const stage = document.createElement("div"); stage.id = "dx-stage";
-    [...document.body.children].filter((e) => e.tagName !== "SCRIPT" && e.id !== "tooltip").forEach((e) => stage.appendChild(e));
+    [...document.body.children].filter((e) => e.tagName !== "SCRIPT" && !["tooltip", "copilot", "tour-hole", "tour-pop"].includes(e.id)).forEach((e) => stage.appendChild(e));
     document.body.prepend(stage);
     document.querySelector("header.bar").style.position = "relative";
     document.body.insertAdjacentHTML("beforeend", `
@@ -387,7 +387,7 @@ await page.evaluate(() => {
   const d = (s) => `style="transition-delay:${s}s"`;
   c.innerHTML = `<div class="lead in">AI on the shop floor, with a person in charge</div>
     <ul class="dx-list">
-      <li class="in" ${d(0.2)}>Reads the plant through 16 MCP tools, never the database</li>
+      <li class="in" ${d(0.2)}>Reads the plant through 17 MCP tools, never the database</li>
       <li class="in" ${d(0.4)}>Can only propose: the server enforces human approval</li>
       <li class="in" ${d(0.6)}>Every change audited: who, when, before → after</li></ul>
     <div class="stack in" ${d(0.8)}>github.com/Iv4nLanna/MES-MCP</div>
