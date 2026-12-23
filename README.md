@@ -134,7 +134,7 @@ The simulator does not write to the MES database. It behaves like a line's PLC g
 - The adapter keeps a persistent session, writes in small batches, and gives the plant its clock only when every event announced by the `replay` marker is stored. Until then the API answers as if there were no data yet.
 - **Same data, either way:** a test loads one MES over MQTT and a twin over REST and compares nine API answers byte for byte.
 
-Look at it with any MQTT client: `docker compose exec mqtt mosquitto_sub -t 'tubemill/#' -v` shows the retained machine states right away. The replay itself is over a few seconds after start-up; to watch it, start that command first and then the stack from a clean database (`docker compose down -v`).
+Look at it with any MQTT client: `docker compose exec mqtt mosquitto_sub -t 'tubemill/#' -v` shows the retained machine states right away. The replay is over a few seconds after start-up. To watch it: `docker compose down -v && docker compose up -d mqtt`, run the `mosquitto_sub` command in a second terminal, then `docker compose up`.
 
 ## Tracing (OpenTelemetry)
 

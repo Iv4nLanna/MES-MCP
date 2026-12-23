@@ -54,7 +54,7 @@ public class McpServerTests(MesFixture f) : IAsyncLifetime
     {
         var tools = await _client.ListToolsAsync();
         var names = tools.Select(t => t.Name).ToHashSet();
-        Assert.Equal(15, names.Count);
+        Assert.Equal(16, names.Count);
         foreach (var read in new[] { "get_plant_clock", "get_machine_status", "list_production_orders", "get_oee", "get_top_downtime_causes", "list_downtime_events", "list_downtime_reasons", "get_change_status", "get_machine_timeline", "get_shift_report", "get_spc_chart", "trace_material" })
             Assert.True(tools.Single(t => t.Name == read).ProtocolTool.Annotations?.ReadOnlyHint, read);
         Assert.True(tools.Single(t => t.Name == "apply_change").ProtocolTool.Annotations?.DestructiveHint);

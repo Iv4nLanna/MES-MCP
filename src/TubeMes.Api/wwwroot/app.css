@@ -246,3 +246,6 @@ button.node:hover { border-color: var(--s-form); }
 .node .top .sub { white-space: nowrap; }
 .flow3 > div { min-width: 0; }
 @media (max-width: 700px) { .stats4 { grid-template-columns: repeat(2, 1fr); } }
+.node.held { border-color: color-mix(in srgb, var(--bad) 60%, transparent); }
+.node .badge, .sr .badge { font-size: 10px; padding: 1px 6px; margin-left: 4px; }
+.ttl .badge { font-size: 11px; vertical-align: 1px; margin-left: 6px; }

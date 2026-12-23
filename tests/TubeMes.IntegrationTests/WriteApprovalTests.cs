@@ -150,4 +150,38 @@ public class WriteApprovalTests(MesFixture f)
         var bad = await f.Client(MesFixture.McpKey).PostAsJsonAsync("/api/changes/order-priority", new { order_code = completed.Code, new_priority = 1 });
         Assert.Equal("ORDER_NOT_REPRIORITIZABLE", (await MesFixture.ReadJson(bad)).GetProperty("error_code").GetString());
     }
+
+    [Fact]
+    public async Task Lot_hold_goes_through_the_same_approval_and_shows_in_genealogy()
+    {
+        var order = f.Dataset.Orders.First(o => o.Code == "PO-0012").Code;
+        var lots = (await MesFixture.ReadJson(await f.Client().GetAsync($"/api/trace?order_code={order}"))).GetProperty("lots");
+        var lot = lots[0].GetProperty("lot_code").GetString()!;
+        Assert.False(lots[0].GetProperty("on_hold").GetBoolean());
+
+        var bad = await f.Client(MesFixture.McpKey).PostAsJsonAsync("/api/changes/lot-hold", new { lot_code = "PO-0012-20260199-A", reason = "x" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.Equal("INVALID_LOT_CODE", (await MesFixture.ReadJson(bad)).GetProperty("error_code").GetString());
+
+        var res = await f.Client(MesFixture.McpKey, "test-ai").PostAsJsonAsync("/api/changes/lot-hold", new { lot_code = lot, reason = "Diameter above the upper control limit twice; inspect before shipping." });
+        Assert.Equal(HttpStatusCode.Created, res.StatusCode);
+        var change = await MesFixture.ReadJson(res);
+        Assert.Equal("PLACE_LOT_HOLD", change.GetProperty("type").GetString());
+        Assert.False(change.GetProperty("before").GetProperty("on_hold").GetBoolean());
+        Assert.True(change.GetProperty("after").GetProperty("on_hold").GetBoolean());
+
+        var blocked = await f.Client(MesFixture.McpKey).PostAsync($"/api/changes/{Id(change)}/apply", null);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+        Assert.False((await MesFixture.ReadJson(await f.Client().GetAsync($"/api/trace?lot_code={lot}"))).GetProperty("on_hold").GetBoolean());
+
+        (await f.Client(MesFixture.ApproverKey, "quality-lead").PostAsync($"/api/changes/{Id(change)}/approve", null)).EnsureSuccessStatusCode();
+        (await f.Client(MesFixture.McpKey, "test-ai").PostAsync($"/api/changes/{Id(change)}/apply", null)).EnsureSuccessStatusCode();
+
+        var traced = await MesFixture.ReadJson(await f.Client().GetAsync($"/api/trace?lot_code={lot}"));
+        Assert.True(traced.GetProperty("on_hold").GetBoolean());
+        Assert.Equal("quality-lead", traced.GetProperty("hold").GetProperty("approved_by").GetString());
+        var again = await f.Client(MesFixture.McpKey).PostAsJsonAsync("/api/changes/lot-hold", new { lot_code = lot, reason = "again" });
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
+        Assert.Equal("ALREADY_ON_HOLD", (await MesFixture.ReadJson(again)).GetProperty("error_code").GetString());
+    }
 }

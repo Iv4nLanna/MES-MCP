@@ -9,6 +9,7 @@ public static class ChangeTypes
 {
     public const string DowntimeReason = "SET_DOWNTIME_REASON";
     public const string OrderPriority = "SET_ORDER_PRIORITY";
+    public const string LotHold = "PLACE_LOT_HOLD";
 }
 
 /// <summary>Single-row table with the plant clock written by the simulator.</summary>
@@ -69,6 +70,7 @@ public sealed class MesDb(DbContextOptions<MesDb> options) : DbContext(options)
     public DbSet<Coil> Coils => Set<Coil>();
     public DbSet<CoilUsage> CoilUsages => Set<CoilUsage>();
     public DbSet<QualityMeasurement> Measurements => Set<QualityMeasurement>();
+    public DbSet<QualityHold> Holds => Set<QualityHold>();
     public DbSet<ChangeRequest> Changes => Set<ChangeRequest>();
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
@@ -129,6 +131,12 @@ public sealed class MesDb(DbContextOptions<MesDb> options) : DbContext(options)
             e.HasIndex(x => new { x.MachineCode, x.Characteristic, x.MeasuredAt });
             e.HasOne<Machine>().WithMany().HasForeignKey(x => x.MachineCode);
             e.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderCode);
+        });
+        b.Entity<QualityHold>(e =>
+        {
+            e.ToTable("quality_holds").HasKey(x => x.LotCode);
+            e.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderCode);
+            e.Property(x => x.Reason).HasMaxLength(500);
         });
         b.Entity<ChangeRequest>(e =>
         {

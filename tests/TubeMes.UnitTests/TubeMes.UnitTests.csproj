@@ -24,6 +24,11 @@
     <ProjectReference Include="..\..\src\TubeMes.Mcp\TubeMes.Mcp.csproj" />
     <ProjectReference Include="..\..\src\TubeMes.Api\TubeMes.Api.csproj" />
     <ProjectReference Include="..\..\eval\TubeMes.Eval\TubeMes.Eval.csproj" />
+    <ProjectReference Include="..\..\src\TubeMes.Agent\TubeMes.Agent.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\*.cs" />
   </ItemGroup>
 
 </Project>

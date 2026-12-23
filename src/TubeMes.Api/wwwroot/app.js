@@ -302,7 +302,7 @@ async function renderTrace(q) {
   const r = await res.json();
   if (!res.ok) { $("trace").innerHTML = `<p class="err">${esc(r.error_code)}: ${esc(r.message)}${r.hint ? " " + esc(r.hint) : ""}</p>`; return; }
   const coilNode = (c, extra = "", focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(c.coil_id)}"><div class="top"><b>${esc(c.coil_id)}</b><span class="sub">${extra}</span></div><div class="sub">${esc(c.heat_number)} · ${esc(c.supplier)}</div></button>`;
-  const lotNode = (l, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(l.lot_code)}"><b>${esc(l.lot_code)}</b><div class="sub">${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</div></button>`;
+  const lotNode = (l, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""} ${l.on_hold ? "held" : ""}" data-q="${esc(l.lot_code)}"><b>${esc(l.lot_code)}</b>${l.on_hold ? ` <span class="badge alarm">on hold</span>` : ""}<div class="sub">${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</div></button>`;
   const orderNode = (o, sub, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(o)}"><b>${esc(o)}</b><div class="sub">${esc(sub ?? "")}</div></button>`;
   const cap = (arr, n, fn) => arr.slice(0, n).map(fn).join("") + (arr.length > n ? `<div class="more">+ ${arr.length - n} more</div>` : "");
   let coils, orders, lots;
@@ -348,7 +348,7 @@ async function renderShift() {
   }).join("");
   const q = r.quality.violations;
   $("shift-report").innerHTML = `<div class="shift-grid">${cards}<div class="sr"><div class="head">Lots and quality</div>
-    <ul>${r.lots.map((l) => `<li><b>${esc(l.lot_code)}</b> · ${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</li>`).join("") || "<li>no lots</li>"}</ul>
+    <ul>${r.lots.map((l) => `<li><b>${esc(l.lot_code)}</b>${l.on_hold ? ` <span class="badge alarm">on hold</span>` : ""} · ${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</li>`).join("") || "<li>no lots</li>"}</ul>
     <ul><li>${q.length ? `<b style="color:var(--bad-ink)">${q.length} SPC alarm${q.length > 1 ? "s" : ""}</b> on Ø: ${esc(q.at(-1).description.toLowerCase())}` : "Ø in control during the shift"}</li></ul></div></div>`;
 }
 
@@ -371,12 +371,17 @@ function diff(before, after) {
   return `<div class="diff">${changed.map((k) => `<div class="diff-row"><span class="k">${esc(k)}</span><span><span class="from">${esc(show(before[k]))}</span><span class="to">${esc(show(after[k]))}</span></span></div>`).join("")}
     ${same.map((k) => `<div class="diff-row same"><span class="k">${esc(k)}</span><span class="v">${esc(show(after[k]))}</span></div>`).join("")}</div>`;
 }
+const TITLE = {
+  SET_DOWNTIME_REASON: (id) => `Set the reason of stop #${esc(id)}`,
+  SET_ORDER_PRIORITY: (id) => `Change the priority of ${esc(id)}`,
+  PLACE_LOT_HOLD: (id) => `Put lot ${esc(id)} on quality hold`,
+};
 async function renderPending() {
   const r = await get("/api/changes?status=pending");
   $("pending-count").textContent = r.changes.length;
   $("pending-count").classList.toggle("has", r.changes.length > 0);
   $("pending").innerHTML = r.changes.length ? r.changes.map((c) => `<div class="change" data-id="${esc(c.change_id)}">
-      <div class="ttl">${c.type === "SET_DOWNTIME_REASON" ? `Set the reason of stop #${esc(c.target_id)}` : `Change the priority of ${esc(c.target_id)}`}</div>
+      <div class="ttl">${TITLE[c.type]?.(c.target_id) ?? esc(c.type)}${/alarm-agent/.test(c.requested_by) ? ` <span class="badge alarm">Raised by the alarm agent</span>` : ""}</div>
       <div class="meta">Proposed by ${esc(c.requested_by)} · ${t(c.requested_at).slice(11)} UTC · expires ${t(c.expires_at).slice(11)} UTC</div>
       ${diff(c.before, c.after)}
       <div class="actions"><button class="btn approve approve-btn" type="button">Approve</button><button class="btn reject reject-btn" type="button">Reject</button></div>
@@ -400,7 +405,7 @@ async function decide(el, action) {
 
 // ---------- audit ----------
 const ACCENT = { INGEST: "var(--ink-3)", APPROVE_CHANGE: "var(--good)", REJECT_CHANGE: "var(--bad)" };
-const ACTION = { INGEST: "Plant history loaded", APPROVE_CHANGE: "Change approved", REJECT_CHANGE: "Change rejected", SET_DOWNTIME_REASON: "Stop reason set", SET_ORDER_PRIORITY: "Order priority changed" };
+const ACTION = { INGEST: "Plant history loaded", APPROVE_CHANGE: "Change approved", REJECT_CHANGE: "Change rejected", SET_DOWNTIME_REASON: "Stop reason set", SET_ORDER_PRIORITY: "Order priority changed", PLACE_LOT_HOLD: "Lot put on quality hold" };
 function changes(before, after) {
   const v = (x) => (x == null ? "empty" : typeof x === "object" ? JSON.stringify(x) : String(x));
   return [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]

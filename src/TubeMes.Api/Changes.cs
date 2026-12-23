@@ -19,6 +19,7 @@ public sealed class ChangeOptions
 
 public sealed record DowntimeReasonProposal(long? EventId, string? ReasonCode, string? Note);
 public sealed record OrderPriorityProposal(string? OrderCode, int? NewPriority, string? Comment);
+public sealed record LotHoldProposal(string? LotCode, string? Reason);
 public sealed record Decision(string? Comment);
 
 /// <summary>
@@ -26,7 +27,7 @@ public sealed record Decision(string? Comment);
 /// A human approves it with a separate key. Step 2 (apply) executes it only if it is approved, not expired,
 /// untampered and the data still looks like the preview. Every applied change writes an audit entry in the same transaction.
 /// </summary>
-public sealed class ChangeService(MesDb db, PlantClock clock, TimeProvider time, IOptions<ChangeOptions> options)
+public sealed class ChangeService(MesDb db, PlantClock clock, Industry industry, TimeProvider time, IOptions<ChangeOptions> options)
 {
     private readonly ChangeOptions _opt = options.Value;
     private static readonly JsonSerializerOptions J = Json.Options;
@@ -86,6 +87,27 @@ public sealed class ChangeService(MesDb db, PlantClock clock, TimeProvider time,
         var after = OrderSnapshot(changed.Single(o => o.Code == order.Code), changed);
         var payload = new { order_code = order.Code, new_priority = p.NewPriority.Value, comment = string.IsNullOrWhiteSpace(p.Comment) ? null : p.Comment.Trim() };
         return await CreateAsync(ChangeTypes.OrderPriority, order.Code, payload, before, after, actor, ct);
+    }
+
+    public async Task<object> ProposeLotHoldAsync(LotHoldProposal p, string actor, CancellationToken ct)
+    {
+        await clock.GetAsync(ct);
+        if (string.IsNullOrWhiteSpace(p.LotCode))
+            throw ApiException.BadRequest("MISSING_PARAMETER", "'lot_code' is required.", "lot_code", hint: "Lot code = ORDER-yyyyMMdd-SHIFT, e.g. PO-0035-20260114-C. trace_material lists the lots of an order.");
+        if (string.IsNullOrWhiteSpace(p.Reason))
+            throw ApiException.BadRequest("MISSING_PARAMETER", "'reason' is required: say what was found and why the lot should be inspected.", "reason");
+        if (p.Reason.Length > 500)
+            throw ApiException.BadRequest("REASON_TOO_LONG", "'reason' can have at most 500 characters.", "reason");
+        // Validates the code and that tubes of this lot exist (INVALID_LOT_CODE / UNKNOWN_LOT otherwise).
+        var lot = System.Text.Json.JsonSerializer.SerializeToElement(await industry.TraceAsync(null, null, p.LotCode, ct), J);
+        var code = lot.GetProperty("lot_code").GetString()!;
+        var order = lot.GetProperty("order_code").GetString()!;
+        if (await db.Holds.AsNoTracking().AnyAsync(h => h.LotCode == code, ct))
+            throw ApiException.Conflict("ALREADY_ON_HOLD", $"Lot {code} is already on hold.");
+
+        var reason = p.Reason.Trim();
+        var payload = new { lot_code = code, order_code = order, reason };
+        return await CreateAsync(ChangeTypes.LotHold, code, payload, HoldSnapshot(code, null), HoldSnapshot(code, reason), actor, ct);
     }
 
     private async Task<object> CreateAsync(string type, string target, object payload, JsonNode before, JsonNode after, string actor, CancellationToken ct)
@@ -200,6 +222,21 @@ public sealed class ChangeService(MesDb db, PlantClock clock, TimeProvider time,
             order.Priority = p.GetProperty("new_priority").GetInt32();
             after = OrderSnapshot(order, orders);
         }
+        else if (cr.Type == ChangeTypes.LotHold)
+        {
+            entityType = "tube_lot";
+            var code = p.GetProperty("lot_code").GetString()!;
+            var existing = await db.Holds.SingleOrDefaultAsync(h => h.LotCode == code, ct);
+            current = HoldSnapshot(code, existing?.Reason);
+            EnsureNotStale(cr, expectedBefore, current);
+            var reason = p.GetProperty("reason").GetString()!;
+            db.Holds.Add(new QualityHold
+            {
+                LotCode = code, OrderCode = p.GetProperty("order_code").GetString()!, Reason = reason,
+                HeldAt = time.GetUtcNow(), HeldBy = cr.RequestedBy, ApprovedBy = cr.DecidedBy,
+            });
+            after = HoldSnapshot(code, reason);
+        }
         else throw new InvalidOperationException($"Unknown change type {cr.Type}");
 
         var now = time.GetUtcNow();
@@ -305,6 +342,9 @@ public sealed class ChangeService(MesDb db, PlantClock clock, TimeProvider time,
         var position = Queries.QueueOrder(all.Where(x => x.Status != OrderStatus.Completed)).ToList().FindIndex(x => x.Code == o.Code) + 1;
         return JsonSerializer.SerializeToNode(new { order_code = o.Code, status = o.Status, priority = o.Priority, queue_position = position }, J)!;
     }
+
+    private static JsonNode HoldSnapshot(string lotCode, string? reason)
+        => JsonSerializer.SerializeToNode(new { lot_code = lotCode, on_hold = reason is not null, hold_reason = reason }, J)!;
 
     private static ProductionOrder CopyWithPriority(ProductionOrder o, int priority) => new()
     {

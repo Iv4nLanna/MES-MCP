@@ -125,6 +125,7 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
         var machines = await queries.ResolveMachinesAsync(null, ct);
         var data = await queries.LoadAsync(machines, from, to, ct);
         var cut = data.Records.Where(r => r.MachineCode == "CUT-01").ToList();
+        var holds = await db.Holds.AsNoTracking().ToDictionaryAsync(h => h.LotCode, ct);
         var spcViolations = await SpcCoreAsync("CUT-01", from, to, ct) is { } spc ? spc.Violations : [];
 
         return new
@@ -150,6 +151,7 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
             lots = cut.GroupBy(r => r.OrderCode).Select(g => new
             {
                 lot_code = LotCode(g.Key, start, name),
+                on_hold = holds.ContainsKey(LotCode(g.Key, start, name)),
                 order_code = g.Key,
                 good_qty = g.Sum(r => r.GoodQty),
                 scrap_qty = g.Sum(r => r.ScrapQty),
@@ -222,6 +224,7 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
                 hint: "Examples: order_code=PO-0035, coil_id=C-0310, lot_code=PO-0035-20260114-C.");
         var plant = await clock.GetAsync(ct);
         var coils = await db.Coils.AsNoTracking().ToDictionaryAsync(c => c.CoilId, ct);
+        var holds = await db.Holds.AsNoTracking().ToDictionaryAsync(h => h.LotCode, ct);
 
         object CoilInfo(Coil c) => new { coil_id = c.CoilId, heat_number = c.HeatNumber, supplier = c.Supplier, thickness_mm = c.ThicknessMm, width_mm = c.WidthMm, length_m = c.LengthM, weight_kg = c.WeightKg, received_at = c.ReceivedAt };
 
@@ -232,6 +235,7 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
             return recs.GroupBy(r => Shifts.StartOf(r.Start)).OrderBy(g => g.Key).Select(g => (object)new
             {
                 lot_code = LotCode(order, g.Key, Shifts.NameAt(g.Key)),
+                on_hold = holds.ContainsKey(LotCode(order, g.Key, Shifts.NameAt(g.Key))),
                 shift_start = g.Key,
                 good_qty = g.Sum(r => r.GoodQty),
                 scrap_qty = g.Sum(r => r.ScrapQty),
@@ -296,6 +300,8 @@ public sealed class Industry(MesDb db, PlantClock clock, Queries queries)
         return new
         {
             lot_code = LotCode(lotOrder, ss, parts[3]),
+            on_hold = holds.ContainsKey(LotCode(lotOrder, ss, parts[3])),
+            hold = holds.TryGetValue(LotCode(lotOrder, ss, parts[3]), out var h) ? new { reason = h.Reason, held_at = h.HeldAt, held_by = h.HeldBy, approved_by = h.ApprovedBy } : null,
             order_code = lotOrder,
             shift_start = ss,
             good_qty = lotRecs.Sum(r => r.GoodQty),

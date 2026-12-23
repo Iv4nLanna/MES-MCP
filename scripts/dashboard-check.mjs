@@ -18,6 +18,9 @@ page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 
 await page.goto(BASE, { waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]", { timeout: 15000 });
+// The sticky header would cover element screenshots.
+const unstick = () => page.evaluate(() => (document.querySelector("header.bar").style.position = "relative"));
+await unstick();
 assert((await page.locator(".station").count()) === 3, "three stations on the line view");
 assert((await page.locator(".station.stopped").count()) >= 1, "at least one station shows as stopped");
 assert((await page.locator(".tile").count()) === 3, "three OEE tiles");
@@ -87,9 +90,32 @@ const applied = await fetch(`${BASE}/api/changes/${change.change_id}/apply`, { m
 assert(applied.status === 200, "apply after approval succeeds");
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]");
+await unstick();
 assert((await page.locator("#audit").textContent()).includes("SET_DOWNTIME_REASON"), "audit log shows the applied change");
 assert((await page.locator("#audit").textContent()).includes("supervisor-demo"), "audit log names the approver");
 await page.locator("#audit").screenshot({ path: `${OUT}/audit.png` });
+
+// A lot hold proposed the way the alarm agent files it (its MCP client name ends up in requested_by), then approved and applied.
+const holdRes = await fetch(`${BASE}/api/changes/lot-hold`, {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "X-Api-Key": MCP_KEY, "X-Actor": "ai-agent via mcp (alarm-agent)" },
+  body: JSON.stringify({ lot_code: "PO-0036-20260115-A", reason: "Outer diameter beyond the upper control limit at 09:00 and 09:30 UTC (+0.093 and +0.135 mm, spec ±0.15 mm). Inspect the lot before it ships." }),
+});
+assert(holdRes.status === 201, "lot hold proposal accepted");
+const hold = await holdRes.json();
+await page.locator("#approvals").scrollIntoViewIfNeeded();
+await page.waitForSelector(`.change[data-id="${hold.change_id}"] .badge.alarm`, { timeout: 10000 });
+assert(true, "alarm-agent proposals carry their badge in the approvals panel");
+await page.locator("#approvals").screenshot({ path: `${OUT}/agent-proposal.png` });
+await page.fill("#appr-name", "quality-lead");
+await page.fill("#appr-key", APPROVER_KEY);
+await page.locator(`.change[data-id="${hold.change_id}"] .approve`).click();
+await page.waitForSelector(`.change[data-id="${hold.change_id}"]`, { state: "detached", timeout: 10000 });
+const holdApplied = await fetch(`${BASE}/api/changes/${hold.change_id}/apply`, { method: "POST", headers: { "X-Api-Key": MCP_KEY, "X-Actor": "ai-agent via mcp (alarm-agent)" } });
+assert(holdApplied.status === 200, "approved lot hold applies");
+await page.fill("#trace-q", "PO-0036"); await page.locator("#trace-form button").click();
+await page.waitForSelector('#trace .node.held', { timeout: 10000 });
+assert(true, "genealogy shows the lot on hold");
 
 // Narrow screen.
 const mobile = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2 });

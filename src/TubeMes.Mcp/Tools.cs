@@ -162,6 +162,17 @@ public sealed class MesTools(MesClient mes)
         CancellationToken ct = default)
         => mes.PostAsync("/api/changes/order-priority", new { order_code, new_priority, comment }, Actor(server), ct);
 
+    [McpServerTool(Name = "propose_lot_hold", ReadOnly = false, Destructive = false, Idempotent = false, OpenWorld = false, Title = "Propose quality hold on a lot")]
+    [Description("Step 1 of 2. Proposes putting one tube lot (order x shift) on quality hold, so it is inspected before it ships. " +
+                 "Use it when the evidence points to a quality risk, e.g. an SPC alarm on that lot. Changes NOTHING: returns a preview and a change_id; " +
+                 "a human must approve it, then call apply_change.")]
+    public Task<CallToolResult> ProposeLotHold(
+        McpServer server,
+        [Description("Lot code ORDER-yyyyMMdd-SHIFT (date the shift starts), e.g. PO-0035-20260114-C, from trace_material or get_shift_report.")] string lot_code,
+        [Description("Why, in 1-3 sentences with the evidence (values in mm, times in UTC), max 500 characters. A person reads this before approving.")] string reason,
+        CancellationToken ct = default)
+        => mes.PostAsync("/api/changes/lot-hold", new { lot_code, reason }, Actor(server), ct);
+
     [McpServerTool(Name = "get_change_status", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "Change status")]
     [Description("Status of a proposed change: PENDING (waiting for a human), APPROVED, REJECTED, APPLIED or EXPIRED, with who decided and when.")]
     public Task<CallToolResult> GetChangeStatus(

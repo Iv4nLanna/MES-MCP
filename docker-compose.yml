@@ -68,3 +68,19 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
       OTEL_SERVICE_NAME: tube-mes-mcp
     ports: ["5100:8080"]
+
+  # Optional: Claude investigates MES alarms and proposes changes for a person to approve. Needs your own key and costs tokens:
+  #   ANTHROPIC_API_KEY=... docker compose --profile agent up
+  # Without a key: docker compose run --rm agent --detect-only   (lists the alarms, no model call)
+  agent:
+    build: { context: ., target: agent }
+    image: mes-mcp-agent:local
+    profiles: [agent]
+    depends_on: [api, mcp]
+    environment:
+      MES_API_URL: http://api:8080
+      MCP_URL: http://mcp:8080/mcp
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_MODEL: ${AGENT_MODEL:-claude-opus-5-6}
+      AGENT_EFFORT: ${AGENT_EFFORT:-medium}
+      AGENT_INTERVAL_SECONDS: ${AGENT_INTERVAL_SECONDS:-60}

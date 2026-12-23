@@ -120,6 +120,9 @@ api.MapPost("/changes/downtime-reason", async (DowntimeReasonProposal body, Http
 api.MapPost("/changes/order-priority", async (OrderPriorityProposal body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
     => Results.Json(await s.ProposeOrderPriorityAsync(body, g.Require(ctx, Role.Mcp), ct), Json.Options, statusCode: 201));
 
+api.MapPost("/changes/lot-hold", async (LotHoldProposal body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
+    => Results.Json(await s.ProposeLotHoldAsync(body, g.Require(ctx, Role.Mcp), ct), Json.Options, statusCode: 201));
+
 // ---- human decision (approver key only) ----
 api.MapPost("/changes/{id:guid}/approve", async (Guid id, Decision? body, HttpContext ctx, KeyGuard g, ChangeService s, CancellationToken ct)
     => Results.Ok(await s.DecideAsync(id, true, body ?? new Decision(null), g.Require(ctx, Role.Approver), ct)));

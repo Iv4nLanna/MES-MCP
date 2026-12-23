@@ -3,6 +3,7 @@
     <Project Path="eval/TubeMes.Eval/TubeMes.Eval.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/TubeMes.Agent/TubeMes.Agent.csproj" />
     <Project Path="src/TubeMes.Api/TubeMes.Api.csproj" />
     <Project Path="src/TubeMes.Domain/TubeMes.Domain.csproj" />
     <Project Path="src/TubeMes.Mcp/TubeMes.Mcp.csproj" />

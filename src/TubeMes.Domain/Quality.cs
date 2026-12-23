@@ -40,6 +40,17 @@ public sealed class QualityMeasurement
     public double ToleranceMm { get; set; }
 }
 
+/// <summary>A tube lot (order x shift) held for inspection: it must not ship until quality releases it.</summary>
+public sealed class QualityHold
+{
+    public required string LotCode { get; set; }
+    public required string OrderCode { get; set; }
+    public required string Reason { get; set; }
+    public DateTimeOffset HeldAt { get; set; }
+    public required string HeldBy { get; set; }
+    public string? ApprovedBy { get; set; }
+}
+
 /// <summary>Individuals (I-MR) control chart statistics, computed on deviation from nominal.</summary>
 public sealed record SpcStats(int Samples, double Mean, double SigmaWithin, double Ucl, double Lcl, double Usl, double Lsl, double? Cpk);
 
