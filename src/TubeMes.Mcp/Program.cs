@@ -61,7 +61,7 @@ public static class McpSetup
             "All times are UTC and relative to the plant clock: call get_plant_clock before using 'today' or 'yesterday'. " +
             "To explain an OEE drop, compare get_oee with the previous period, look at availability/performance/quality, " +
             "then use get_top_downtime_causes, get_oee with granularity=shift or hour, or get_machine_timeline. " +
-            "For quality questions use get_spc_chart; for coil/lot/order genealogy use trace_material; for a shift handover use get_shift_report. " +
+            "For quality questions use get_spc_chart; for coil/lot/order genealogy use trace_material; for a shift handover use get_shift_report; to stop a suspect lot from shipping use propose_lot_hold. " +
             "Writes are two steps: propose_* returns a preview and changes nothing; a human approves in the MES; then apply_change. " +
             "Never claim a change was made unless apply_change returned applied=true.";
     }
