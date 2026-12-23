@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\TubeMes.Domain\TubeMes.Domain.csproj" />
+    <ProjectReference Include="..\TubeMes.Simulator\TubeMes.Simulator.csproj" />
   </ItemGroup>
 
   <ItemGroup>

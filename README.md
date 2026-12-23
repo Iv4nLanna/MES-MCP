@@ -37,8 +37,10 @@ docker compose up --build
 | MES REST API | http://localhost:8080/api/clock |
 | MCP endpoint (Streamable HTTP) | http://localhost:5100/mcp |
 | PostgreSQL | localhost:5432, db `mes`, user `mes` |
+| Traces (Jaeger) | http://localhost:16686 |
+| MQTT broker (shop floor) | localhost:1883, topics `tubemill/plant-1/line-1/#` |
 
-The simulator loads 14 days of history on start-up (seed 42). The plant clock is **fixed at 2026-01-15 10:00 UTC**, so "yesterday" is always 2026-01-14 and every answer is reproducible. The local demo keys are defaults in `docker-compose.yml` (`local-approver-key` is the approval key); override them with a `.env` file (see `.env.example`).
+The simulator replays 14 days of history on start-up (seed 42): orders over REST, then 2,557 machine events over MQTT, which takes a few seconds. The plant clock is **fixed at 2026-01-15 10:00 UTC**, so "yesterday" is always 2026-01-14 and every answer is reproducible. The local demo keys are defaults in `docker-compose.yml` (`local-approver-key` is the approval key); override them with a `.env` file (see `.env.example`).
 
 ### Connect an AI client
 
@@ -76,26 +78,32 @@ flowchart LR
         MCP["MCP server (C#)<br/>ModelContextProtocol SDK<br/>15 tools"]
         API["Mini-MES API (.NET 10)<br/>Minimal API + EF Core<br/>orders, OEE, stops, SPC,<br/>genealogy, approvals"]
         DB[(PostgreSQL)]
-        SIM["Simulator (ISA-95 level 2 stand-in)<br/>3 machines, coils, gauge, seed 42"]
+        SIM["Simulator = PLC gateway<br/>(ISA-95 level 2 stand-in)<br/>3 machines, coils, gauge, seed 42"]
+        BROKER[["MQTT broker<br/>(Mosquitto)"]]
         UI["Dashboard<br/>(static page served by the API)"]
+        JAEGER["Jaeger<br/>(OpenTelemetry traces)"]
     end
     Human((Supervisor))
 
     LLM <-->|MCP: HTTP or stdio| MCP
     MCP -->|"REST, key: mcp<br/>(read, propose, apply)"| API
-    SIM -->|"REST, key: ingest<br/>(one-time load)"| API
+    SIM -->|"machine events<br/>(counts, stops, coils, gauge)"| BROKER
+    BROKER -->|"subscribe, QoS 1"| API
+    SIM -->|"REST, key: ingest<br/>(orders, master data)"| API
     API --> DB
+    MCP -.->|traces| JAEGER
+    API -.->|traces| JAEGER
     Human -->|"approve / reject<br/>key: approver"| UI
     UI --> API
 ```
 
 - The MCP server **never touches the database**: it only calls the MES API, like any other client.
 - Three API keys separate the roles. The MCP server only has the `mcp` key, which **cannot approve**.
-- No queues, no microservices, no Kubernetes: three .NET projects and a database.
+- No microservices or Kubernetes: three .NET projects, a database, a broker and a trace viewer. MQTT is only the shop-floor interface, as in a real plant; the services talk REST to each other.
 
 ## Where this sits in ISA-95
 
-The project is a small **level 3** system (manufacturing operations). The simulator stands in for level 2, and the orders it creates stand in for what level 4 (the ERP) would send.
+The project is a small **level 3** system (manufacturing operations). The simulator stands in for level 2 (it publishes machine events over MQTT like a PLC gateway), and the orders it sends over REST stand in for what level 4 (the ERP) would send.
 
 | ISA-95 | In this project | API / MCP tool |
 |---|---|---|
@@ -106,7 +114,38 @@ The project is a small **level 3** system (manufacturing operations). The simula
 | **Level 3**, quality operations | Outer diameter measured at the saw every 30 minutes; I-MR control chart with 3-sigma and run-of-8 rules, Cpk | `get_spc_chart` |
 | **Level 3**, material genealogy | Steel coil (heat, supplier) -> order -> tube lot, in both directions | `trace_material` |
 | **Level 3**, downtime management | Reason codes per machine type; classifying an open stop is a two-step write | `list_downtime_reasons`, `propose_downtime_reason`, `apply_change` |
-| **Level 2**, control (PLC/SCADA) | Simulated: machine states, counts, coil changes and gauge readings, loaded once through a separate ingest key. OPC UA/MQTT is a next step | `POST /api/ingest` |
+| **Level 2**, control (PLC/SCADA) | Simulated PLC gateway: machine states, counts, stops, coil changes and gauge readings published over **MQTT**; the MES subscribes. OPC UA and Sparkplug B are next steps | MQTT `tubemill/plant-1/line-1/#` |
+
+## Shop floor over MQTT (ISA-95 level 2)
+
+The simulator does not write to the MES database. It behaves like a line's PLC gateway: every machine event goes to an MQTT broker, and the MES has an adapter that subscribes and stores the events. Orders and master data are not shop-floor data, so they come over REST, as from an ERP.
+
+| Topic (under `tubemill/plant-1/line-1/`) | Payload (JSON) | Retained |
+|---|---|---|
+| `{machine}/counts` | good and scrap tubes for one order in one hour | no |
+| `{machine}/stops` | one stop: start, end (null while ongoing), reason entered on the HMI (null if none) | no |
+| `FORM-01/coil` | a coil loaded on the forming mill (heat, supplier, size) and the metres it fed into an order | no |
+| `CUT-01/quality/OD` | one outer-diameter reading from the gauge | no |
+| `{machine}/state` | RUNNING/STOPPED, since when, current order, open stop | yes |
+| `replay` | end of a history replay, with how many events of each kind were sent | no |
+
+- The topic tree follows the ISA-95 equipment hierarchy (site, line, machine), Unified Namespace style. Plain JSON keeps it readable in any MQTT client; Sparkplug B would add birth/death certificates and protobuf.
+- Delivery is QoS 1 (at least once), so every event carries its own id and the adapter writes it **at most once**. A test sends the whole history twice plus a broken message: nothing changes, and the broken message is reported.
+- The adapter keeps a persistent session, writes in small batches, and gives the plant its clock only when every event announced by the `replay` marker is stored. Until then the API answers as if there were no data yet.
+- **Same data, either way:** a test loads one MES over MQTT and a twin over REST and compares nine API answers byte for byte.
+
+Look at it with any MQTT client: `docker compose exec mqtt mosquitto_sub -t 'tubemill/#' -v` shows the retained machine states right away. The replay itself is over a few seconds after start-up; to watch it, start that command first and then the stack from a clean database (`docker compose down -v`).
+
+## Tracing (OpenTelemetry)
+
+Every MCP tool call is one trace from the MCP request to the SQL it caused, across both services:
+
+![Jaeger: one get_oee tool call: MCP request, tools/call span, HTTP call to the MES API, five SQL queries](docs/images/trace.png)
+
+- The MCP C# SDK emits the `tools/call get_oee` span itself (source `Experimental.ModelContextProtocol`); ASP.NET Core, HttpClient and Npgsql instrumentation add the rest, and the trace context travels in the HTTP `traceparent` header.
+- The shop-floor adapter traces each batch it writes (`shop-floor apply`).
+- The dashboard's polling is left out on purpose, so the trace list shows what clients like the AI do.
+- Open http://localhost:16686, pick the service `tube-mes-mcp`. CI checks one complete trace through Jaeger's API ([`scripts/trace-check.sh`](scripts/trace-check.sh)).
 
 ## Example: what the AI does with "Why did the welder's OEE drop yesterday?"
 
@@ -305,10 +344,10 @@ Or run the **`eval` workflow** in the Actions tab (manual, uses the `ANTHROPIC_A
 
 ## Tests and CI
 
-- **46 unit tests:** simulator determinism and physics, OEE math and losses, SPC math and rules, timeline segments, coil metres, lot codes, shift boundaries, input validation, payload hash, eval grader.
-- **24 integration tests** with a real PostgreSQL (Testcontainers): OEE from the API equals an independent calculation from the raw dataset; timeline, shift report, SPC and genealogy agree with the dataset, and every lot traces back to a coil; the MCP server, driven by the SDK's `McpClient`, answers the "why" question; **a write without approval is blocked and changes nothing**; the AI key cannot approve; stale, rejected and expired changes are refused; audit entries have who/approver/before/after.
+- **54 unit tests:** simulator determinism and physics, OEE math and losses, SPC math and rules, timeline segments, coil metres, lot codes, shift boundaries, input validation, payload hash, MQTT topics and payloads, eval grader.
+- **36 integration tests** with a real PostgreSQL and a real Mosquitto broker (Testcontainers): the MQTT-loaded MES answers exactly like a REST-loaded twin, and duplicate or malformed messages change nothing; the hosted-demo mode loads the history once; OEE from the API equals an independent calculation from the raw dataset; timeline, shift report, SPC and genealogy agree with the dataset, and every lot traces back to a coil; the MCP server, driven by the SDK's `McpClient`, answers the "why" question; **a write without approval is blocked and changes nothing**; the AI key cannot approve; stale, rejected and expired changes are refused; audit entries have who/approver/before/after.
 - **Playwright check** of the dashboard ([`scripts/dashboard-check.mjs`](scripts/dashboard-check.mjs)): line, Gantt, loss waterfall, SPC alarm, click-through genealogy and shift cards render, the approval flow works end to end, no console errors, no horizontal overflow at 420 px.
-- **GitHub Actions:** build, unit and integration tests, then `docker compose up --build` from scratch with a smoke test and the eval dry run.
+- **GitHub Actions:** build, unit and integration tests, then `docker compose up --build` from scratch with a smoke test, a check that the MQTT load finished and that one MCP tool call is a complete trace in Jaeger, and the eval dry run.
 
 ## Design decisions
 
@@ -319,28 +358,40 @@ Or run the **`eval` workflow** in the Actions tab (manual, uses the `ANTHROPIC_A
 | Fixed plant clock + seed | "Yesterday" and every number are reproducible, so tests and the eval are stable |
 | Hourly production records | Simple and close to how counts are reported; periods must be hour-aligned and the API says so in its errors |
 | Expected eval answers from SQL | Answers cannot drift from the data, and a second implementation catches bugs in the first |
-| Minimal API + EF Core + PostgreSQL | Small, readable, typical .NET stack; no extra infrastructure |
+| Minimal API + EF Core + PostgreSQL | Small, readable, typical .NET stack |
+| Machine events over MQTT, orders over REST | Matches who owns the data in a plant: the shop floor publishes events, the ERP sends orders |
+| One event per message, each with an id | QoS 1 can deliver twice; ids make the writes idempotent without extra state |
+| JSON topics instead of Sparkplug B | Readable in any client and easy to test; Sparkplug is the next step for real devices |
+| Tracing exported only when configured | Zero cost in tests; one environment variable turns it on |
 
 ## Limitations and next steps
 
-- **Out of scope by design:** a full frontend (the dashboard is a thin, read-mostly page), full authentication (API keys only separate roles), OPC UA / MQTT ingestion from real machines, and model training.
+- **Out of scope by design:** a full frontend (the dashboard is a thin, read-mostly page), full authentication (API keys only separate roles), connecting real machines, and model training.
+- The demo broker allows anonymous clients and listens on 127.0.0.1 only. A plant would use TLS and per-device credentials.
+- The simulator replays history and then stops; the clock is fixed, so there is no live stream after the replay. The adapter would keep applying new events if a device published them.
 - The schema is created with `EnsureCreated`; a real system would use EF Core migrations.
 - One line, three machines, three fixed shifts in UTC; no time zones, calendars or holidays.
 - Machines are simulated independently (no buffer model between them). The saw can therefore cut the first tubes of an order while the forming mill is still on a roll change; genealogy attributes those tubes to the nearest coil of the order and says so.
 - SPC covers one characteristic (outer diameter at the saw). Wall thickness, weld seam tests and length would follow the same pattern.
 - A lot is order x shift. Real plants often use bundles or heat-based lots.
-- Possible next steps: OPC UA/MQTT adapter feeding the same ingest API, an ERP interface for orders (ISA-95 / B2MML), OIDC auth with per-user approvals, MCP resources for shift reports, eval results tracked over time per model.
+- Possible next steps: Sparkplug B and an OPC UA bridge for the shop floor, an ERP interface for orders (ISA-95 / B2MML), OIDC auth with per-user approvals, MCP resources for shift reports, eval results tracked over time per model, traces of the LLM calls themselves in the eval runner.
+
+## Hosting a public demo
+
+The API image can run alone with a managed PostgreSQL: `Mes__Demo__SeedOnStart=true` loads the same seeded history on first start, so no simulator, broker or trace viewer is needed. [`docs/deploy.md`](docs/deploy.md) has the steps (a manual workflow publishes the images to GitHub Container Registry; Azure Container Apps example). Nothing is deployed from this repository automatically.
 
 ## Repository layout
 
 ```
 src/TubeMes.Domain      entities, OEE and loss calculator, SPC, catalog (fictional master data)
-src/TubeMes.Simulator   deterministic generator (machines, coils, gauge) + loader
-src/TubeMes.Api         mini-MES REST API, approvals, audit, dashboard (wwwroot)
+src/TubeMes.Simulator   deterministic generator (machines, coils, gauge), REST loader and MQTT replay
+src/TubeMes.Api         mini-MES REST API, MQTT shop-floor adapter, approvals, audit, dashboard (wwwroot)
 src/TubeMes.Mcp         MCP server (HTTP and --stdio), tools over the API
 eval/                   questions, SQL oracle, runner, prices, results
 tests/                  unit and integration tests
-scripts/                smoke test, Playwright dashboard check, demo GIF recorder
+scripts/                smoke test, trace check, Playwright dashboard check, demo GIF recorder
+deploy/                 Mosquitto config
+docs/                   images, deploy guide
 ```
 
-Built with .NET 10, the official MCP C# SDK (`ModelContextProtocol` 2.5.0), EF Core 10 + Npgsql, PostgreSQL 17, xUnit and Testcontainers. MIT license.
+Built with .NET 10, the official MCP C# SDK (`ModelContextProtocol` 2.5.0), EF Core 10 + Npgsql, PostgreSQL 17, MQTTnet 5 + Mosquitto, OpenTelemetry + Jaeger, xUnit and Testcontainers. MIT license.

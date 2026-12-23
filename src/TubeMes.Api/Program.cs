@@ -52,6 +52,20 @@ var app = builder.Build();
 
 await Database.EnsureCreatedWithRetryAsync(app.Services, app.Logger);
 
+// Hosted demo: one container + a database, no simulator job and no broker. Loads the seeded history if the database is empty.
+if (app.Configuration.GetValue<bool>("Mes:Demo:SeedOnStart"))
+{
+    using var scope = app.Services.CreateScope();
+    var db = scope.ServiceProvider.GetRequiredService<MesDb>();
+    if (!await db.Plant.AnyAsync() && !await db.Machines.AnyAsync())
+    {
+        var seedValue = app.Configuration.GetValue<int?>("Mes:Demo:Seed") ?? 42;
+        var dataset = TubeMes.Simulator.Generator.Generate(new TubeMes.Simulator.SimulatorOptions { Seed = seedValue });
+        await scope.ServiceProvider.GetRequiredService<IngestService>().IngestAsync(dataset, "demo seed on start", CancellationToken.None);
+        app.Logger.LogInformation("Loaded the simulated history (seed {Seed}) on start", seedValue);
+    }
+}
+
 // Every error leaves as the same JSON shape (see Errors.cs).
 app.Use(async (ctx, next) =>
 {
