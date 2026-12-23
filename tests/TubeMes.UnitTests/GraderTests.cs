@@ -47,6 +47,15 @@ public class GraderTests
     }
 
     [Fact]
+    public void Oracle_sets_ignore_order_and_json_formatting()
+    {
+        var q = new Question { Type = "set" };
+        var e = new ExpectedAnswer("H39602,H90794", ["H39602", "H90794", "H11111"], []);
+        Assert.True(Grader.ValuesMatch(q, e, "[\n  \"H90794\",\n  \"H39602\"\n]"));
+        Assert.False(Grader.ValuesMatch(q, e, "[\"H90794\"]"));
+    }
+
+    [Fact]
     public void Forbidden_or_missing_tools_fail_tool_choice()
     {
         var q = new Question { Type = "text", RequiredTools = ["get_oee"], ForbiddenTools = ["apply_change"] };

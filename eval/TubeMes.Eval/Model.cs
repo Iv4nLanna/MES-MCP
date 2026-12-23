@@ -161,6 +161,12 @@ public static class Grader
             return double.TryParse(actual, NumberStyles.Float, CultureInfo.InvariantCulture, out var a)
                    && double.TryParse(e.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var x)
                    && Math.Abs(a - x) <= Math.Max(q.Tolerance, 1e-9);
+        if (q.Type == "set")
+        {
+            static HashSet<string> Items(string v) => v.Split([',', '[', ']', '"', '\n', ' '], StringSplitOptions.RemoveEmptyEntries)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return Items(actual).SetEquals(Items(e.Value));
+        }
         return string.Equals(actual.Trim(), e.Value.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 

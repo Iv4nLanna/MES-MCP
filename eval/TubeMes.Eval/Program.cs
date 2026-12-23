@@ -31,6 +31,8 @@ Console.WriteLine($"MCP: {tools.Count} tools at {opt.McpUrl}. Questions: {suite.
 if (opt.DryRun)
 {
     var clock = JsonNode.Parse(await CallText(mcp, "get_plant_clock", new()))!;
+    var running = JsonNode.Parse(await CallText(mcp, "list_production_orders", new() { ["status"] = "in_progress", ["limit"] = 1 }))!;
+    clock["current_order"] = running["orders"]?[0]?["order_code"]?.ToString();
     var failures = 0;
     foreach (var q in suite.Questions)
     {
@@ -87,6 +89,7 @@ static async Task<string> CallText(McpClient mcp, string tool, Dictionary<string
 }
 
 static string Placeholders(string v, JsonNode clock) => v
+    .Replace("{current_order}", clock["current_order"]?.ToString() ?? "")
     .Replace("{yesterday}", clock["yesterday"]!["from"]!.ToString())
     .Replace("{today}", clock["today"]!["from"]!.ToString())
     .Replace("{last7_from}", DateTimeOffset.Parse(clock["today"]!["from"]!.ToString(), CultureInfo.InvariantCulture).AddDays(-7).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture));

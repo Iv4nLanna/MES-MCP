@@ -30,10 +30,16 @@ questions:
     oracle: { tool: get_machine_status, args: { machine_code: WELD-01 }, path: machines.0.minutes_in_state }
 
   - id: Q03
-    question: Which production order is running on the line now?
-    type: text
-    sql: SELECT code FROM production_orders WHERE status = 'InProgress'
-    required_tools: []
+    question: Which steel heats (heat numbers) went into the order that is running now?
+    type: set
+    universe_sql: SELECT string_agg(DISTINCT heat_number, ',') FROM coils
+    sql: >
+      SELECT string_agg(DISTINCT c.heat_number, ',') FROM coil_usages u
+      JOIN coils c ON c.coil_id = u.coil_id
+      JOIN production_orders o ON o.code = u.order_code
+      WHERE o.status = 'InProgress'
+    required_tools: [trace_material]
+    oracle: { tool: trace_material, args: { order_code: "{current_order}" }, path: heats }
 
   - id: Q04
     question: How many good tubes has the cut-off saw cut so far for the order that is in progress?
@@ -147,11 +153,16 @@ questions:
     oracle: { tool: list_production_orders, args: { status: released, limit: 1 }, path: orders.0.order_code }
 
   - id: Q16
-    question: How many orders are waiting in the queue and have not started yet (released or planned)?
+    question: What is the largest deviation of the tube outer diameter from nominal measured at the cut-off saw today, in mm?
     type: number
-    tolerance: 0
-    sql: SELECT COUNT(*) FROM production_orders WHERE status IN ('Released', 'Planned')
-    required_tools: [list_production_orders]
+    tolerance: 0.001
+    sql: >
+      SELECT round((value_mm - nominal_mm)::numeric, 3) FROM quality_measurements
+      WHERE machine_code = 'CUT-01' AND characteristic = 'OD'
+        AND measured_at >= date_trunc('day', (SELECT simulated_now FROM plant_info) AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+        AND measured_at < (SELECT simulated_now FROM plant_info)
+      ORDER BY abs(value_mm - nominal_mm) DESC LIMIT 1
+    required_tools: [get_spc_chart]
 
   - id: Q17
     question: Which open orders (not completed) are already past their due date?
