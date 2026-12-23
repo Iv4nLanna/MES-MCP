@@ -1,7 +1,7 @@
 // Records the README demo: a short, real-time video of the running stack (Chrome screencast frames + timestamps).
 // make-video.sh turns the frames into docs/media/demo.mp4 and docs/images/demo.gif.
-// Story (about 30 s): what this is -> the plant -> an SPC alarm -> the AI agent investigates over MCP -> it can only
-// propose -> a person approves -> applied, audited, lot on hold -> takeaways.
+// Story (about 45 s): what this is -> the plant -> an SPC alarm -> the AI agent investigates over MCP -> it can only
+// propose -> a person approves -> applied, audited, lot on hold -> the operator assistant and tour -> takeaways.
 // Every number on screen comes from the running stack (simulator seed 42). The MCP calls are sent by this script with the
 // alarm agent's client name, exactly as the agent sends them (labelled on screen); the agent's Claude run is not recorded.
 // Notes and arrows are placed from the target element's real bounding box, and every placement is checked
@@ -52,18 +52,28 @@ async function mcp(name, args) {
 // ---------- overlay ----------
 const OVERLAY = `
 #dx-stage{transform-origin:0 0;transition:transform .6s cubic-bezier(.45,.05,.2,1);will-change:transform}
-#dx-cap{position:fixed;left:0;right:0;bottom:0;z-index:60;padding:12px 24px 14px;background:rgba(8,9,11,.94);
-  border-top:1px solid rgba(255,255,255,.08);font:15px Inter,system-ui,sans-serif;color:#eee;transform:translateY(100%);transition:transform .4s cubic-bezier(.3,.7,.2,1)}
+#dx-cap{position:fixed;left:0;right:0;bottom:0;z-index:95;padding:10px 22px 14px;background:#07080a;
+  border-top:2px solid #ffd24a;font:15px Inter,system-ui,sans-serif;color:#fff;transform:translateY(100%);transition:transform .4s cubic-bezier(.3,.7,.2,1)}
 #dx-cap.on{transform:none}
-#dx-cap .row{display:flex;align-items:center;gap:12px}
-#dx-chip{flex:none;font:800 13px Inter,system-ui,sans-serif;color:#111;background:#ffd24a;border-radius:50%;width:26px;height:26px;display:grid;place-items:center}
-#dx-say{font-size:20px;font-weight:650;line-height:1.25;transition:opacity .2s,transform .2s}
+/* The stepper: every step of the story, the current one highlighted, the done ones ticked. */
+#dx-steps{display:flex;align-items:center;gap:6px;margin-bottom:10px}
+#dx-steps .st{display:flex;align-items:center;gap:6px;padding:3px 10px 3px 4px;border-radius:999px;font:700 12.5px Inter,system-ui,sans-serif;color:#6f747c;
+  border:1px solid #2a2d33;white-space:nowrap;transition:all .3s}
+#dx-steps .st i{font-style:normal;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:#1d2025;color:#8a8f98;font-size:11.5px}
+#dx-steps .st.done{color:#b9bec6;border-color:#3a3e45}
+#dx-steps .st.done i{background:#3a3e45;color:#fff}
+#dx-steps .st.now{color:#111;background:#ffd24a;border-color:#ffd24a;transform:scale(1.06);box-shadow:0 0 18px rgba(255,210,74,.45)}
+#dx-steps .st.now i{background:#111;color:#ffd24a}
+#dx-steps .ln{flex:1;height:2px;min-width:8px;background:#2a2d33;border-radius:1px}
+#dx-steps .ln.done{background:#ffd24a}
+#dx-cap .row{display:flex;align-items:center;gap:14px}
+#dx-chip{flex:none;font:850 22px Inter,system-ui,sans-serif;color:#111;background:#ffd24a;border-radius:12px;min-width:44px;height:44px;display:grid;place-items:center;padding:0 8px}
+#dx-say{font-size:23px;font-weight:700;line-height:1.25;letter-spacing:-.005em;transition:opacity .2s,transform .2s}
 #dx-say.fade{opacity:0;transform:translateY(6px)}
-#dx-code{font:13px/1.5 ui-monospace,Menlo,monospace;color:#9dc8f7;white-space:pre-wrap}
-#dx-code:not(:empty){margin-top:7px}
+#dx-code{font:13.5px/1.5 ui-monospace,Menlo,monospace;color:#a9d1ff;white-space:pre-wrap}
+#dx-code:not(:empty){margin-top:8px;padding:6px 10px;border-radius:8px;background:#121418;border:1px solid #23262c}
 #dx-code .k{color:#8a8f98} #dx-code .bad{color:#ff8a8a} #dx-code .ok{color:#7ee08a}
-#dx-bar{position:fixed;left:0;bottom:0;height:3px;background:#ffd24a;z-index:61;width:0;transition:width .6s ease}
-#dx-tag{position:fixed;right:12px;top:12px;z-index:59;font:600 11px Inter,system-ui,sans-serif;color:#111;background:#ffd24a;border-radius:6px;padding:4px 8px;opacity:0;transition:opacity .3s}
+#dx-tag{position:fixed;right:12px;top:64px;z-index:96;pointer-events:none;font:700 12px Inter,system-ui,sans-serif;color:#111;background:#ffd24a;border-radius:6px;padding:4px 8px;opacity:0;transition:opacity .3s}
 #dx-tag.on{opacity:.95}
 #dx-arrows{position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:57;pointer-events:none}
 .dx-note{position:fixed;z-index:58;max-width:300px;padding:9px 12px;border-radius:10px;background:#fff;color:#111;font:650 15px/1.3 Inter,system-ui,sans-serif;
@@ -74,8 +84,8 @@ const OVERLAY = `
 @keyframes dxin{from{opacity:0;transform:translateY(8px) scale(.96)}}
 @keyframes dxring{from{opacity:0;transform:scale(1.1)}}
 @keyframes dxdraw{to{stroke-dashoffset:0}}
-#dx-cursor{position:fixed;z-index:70;left:0;top:0;width:28px;height:28px;pointer-events:none;transition:transform .45s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
-#dx-ripple{position:fixed;z-index:69;width:16px;height:16px;border-radius:50%;border:3px solid #ffd24a;pointer-events:none;opacity:0}
+#dx-cursor{position:fixed;z-index:99;left:0;top:0;width:28px;height:28px;pointer-events:none;transition:transform .45s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
+#dx-ripple{position:fixed;z-index:98;width:16px;height:16px;border-radius:50%;border:3px solid #ffd24a;pointer-events:none;opacity:0}
 #dx-ripple.go{animation:dxr .4s ease-out}
 @keyframes dxr{from{transform:scale(.4);opacity:1}to{transform:scale(3.2);opacity:0}}
 .dx-card{position:fixed;inset:0;z-index:80;background:radial-gradient(1100px 620px at 50% 38%,#1a1b1f,#08090b);display:flex;align-items:center;justify-content:center;flex-direction:column;
@@ -128,23 +138,26 @@ async function install() {
     document.body.prepend(stage);
     document.querySelector("header.bar").style.position = "relative";
     document.body.insertAdjacentHTML("beforeend", `
-      <div id="dx-cap"><div class="row"><span id="dx-chip"></span><span id="dx-say"></span></div><div id="dx-code"></div></div>
-      <div id="dx-bar"></div><div id="dx-tag">MCP calls sent by the demo script as the alarm agent · results are real</div>
+      <div id="dx-cap"><div id="dx-steps"></div><div class="row"><span id="dx-chip"></span><span id="dx-say"></span></div><div id="dx-code"></div></div>
+      <div id="dx-tag">MCP calls sent by the demo script as the alarm agent · results are real</div>
       <svg id="dx-arrows"></svg><div id="dx-ripple"></div>
       <svg id="dx-cursor" viewBox="0 0 24 24" style="transform:translate(1300px,700px)"><path d="M4 2l15 9-7 1.6L8.6 20z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg>
       <div id="dx-end" class="dx-card"></div>`);
     window.__zoom = { s: 1, tx: 0, ty: 0 };
   }, OVERLAY);
 }
-const STEPS = 6;
+const STEPS = ["The plant", "Alarm", "AI investigates", "AI proposes", "Person approves", "Applied + audited", "Assistant"];
 async function say(step, text) {
-  await page.evaluate(async ([step, text, n]) => {
+  await page.evaluate(async ([step, text, names]) => {
     const s = document.getElementById("dx-say");
     if (s.textContent) { s.classList.add("fade"); await new Promise((r) => setTimeout(r, 200)); }
+    document.getElementById("dx-steps").innerHTML = names.map((n, i) => {
+      const k = i + 1, cls = k < step ? "done" : k === step ? "now" : "";
+      return (i ? `<span class="ln ${k <= step ? "done" : ""}"></span>` : "") + `<span class="st ${cls}"><i>${k < step ? "✓" : k}</i>${n}</span>`;
+    }).join("");
     document.getElementById("dx-chip").textContent = step;
     s.textContent = text; s.classList.remove("fade");
     document.getElementById("dx-cap").classList.add("on");
-    document.getElementById("dx-bar").style.width = `${(step / n) * 100}%`;
   }, [step, text, STEPS]);
 }
 const clearCode = () => page.evaluate(() => (document.getElementById("dx-code").innerHTML = ""));
@@ -159,14 +172,14 @@ async function typeLine(html, ms = 650) {
     line.innerHTML = html;
   }, [html, ms]);
 }
-const tag = (on) => page.evaluate((on) => document.getElementById("dx-tag").classList.toggle("on", on), on);
+const tag = (on, text) => page.evaluate(([on, text]) => { const t = document.getElementById("dx-tag"); if (text) t.textContent = text; t.classList.toggle("on", on); }, [on, text]);
 
 // Zoom the stage so the element's centre lands in the middle of the area above the caption.
 async function zoom(sel, s = 1.35) {
   await page.evaluate(([sel, s]) => {
     const z = window.__zoom, r = document.querySelector(sel).getBoundingClientRect();
     const ux = (r.left + r.width / 2 - z.tx) / z.s, uy = (r.top + r.height / 2 - z.ty) / z.s; // unzoomed centre
-    const capTop = innerHeight - 96;
+    const capTop = document.getElementById("dx-cap").getBoundingClientRect().top;
     let tx = innerWidth / 2 - ux * s, ty = capTop / 2 - uy * s;
     tx = Math.min(0, Math.max(innerWidth - innerWidth * s, tx)); // keep the page edges on screen
     ty = Math.min(0, ty);
@@ -381,6 +394,31 @@ await point("#trace .node.held", "On hold until inspected", null, ["below", "lef
 await wait(1500);
 await clearNotes(); await clearCode();
 
+// 7. The operator assistant (no AI key in this recording: it answers by procedure search, and says so)
+await say(7, "Operators get an assistant: answers from the plant procedures, with the source.");
+await tag(true, "No AI key in this recording: the assistant answers by procedure search · results are real");
+await page.evaluate(() => (document.getElementById("copilot").style.bottom = `${innerHeight - document.getElementById("dx-cap").getBoundingClientRect().top}px`));
+await click("#copilot-open");
+await page.waitForFunction(() => document.querySelector("#cp-mode").textContent.includes("no AI key"));
+await wait(350);
+await click("#cp-q");
+await page.locator("#cp-q").pressSequentially("The impeder is overheating, what do I do?", { delay: 16 });
+await click("#cp-form button");
+await page.waitForSelector(".msg.assistant .cite");
+await page.locator(".msg.assistant .cite").first().evaluate((d) => (d.open = true));
+await wait(350);
+await point(".msg.assistant .cite", "Cites the procedure it comes from", "SOP-02 · impeder failure at the welder", ["left"]);
+await wait(2300);
+await clearNotes();
+await say(7, "And a guided tour shows a new operator around the screen, no AI needed.");
+await click(".chip.tour");
+await wait(1700);
+await click("#tour-pop [data-a=next]");
+await wait(1900);
+await click("#tour-pop [data-a=end]");
+await tag(false);
+await wait(250);
+
 // Takeaways
 await page.evaluate(() => {
   const c = document.getElementById("dx-end");
@@ -389,9 +427,10 @@ await page.evaluate(() => {
     <ul class="dx-list">
       <li class="in" ${d(0.2)}>Reads the plant through 17 MCP tools, never the database</li>
       <li class="in" ${d(0.4)}>Can only propose: the server enforces human approval</li>
-      <li class="in" ${d(0.6)}>Every change audited: who, when, before → after</li></ul>
-    <div class="stack in" ${d(0.8)}>github.com/Iv4nLanna/MES-MCP</div>
-    <div class="fine in" ${d(0.9)}>Fictional data. MCP calls sent by the demo script with the alarm agent's client name; every result shown is real.</div>`;
+      <li class="in" ${d(0.6)}>Every change audited: who, when, before → after</li>
+      <li class="in" ${d(0.8)}>An operator assistant with cited procedures and a guided tour</li></ul>
+    <div class="stack in" ${d(1.0)}>github.com/Iv4nLanna/MES-MCP</div>
+    <div class="fine in" ${d(1.1)}>Fictional data. MCP calls sent by the demo script with the alarm agent's client name; every result shown is real.</div>`;
   requestAnimationFrame(() => c.classList.add("on"));
 });
 await wait(3000);
