@@ -27,7 +27,19 @@ public sealed record OeeResult(
     double? Availability,
     double? Performance,
     double? Quality,
-    double? Oee);
+    double? Oee,
+    OeeLosses Losses);
+
+/// <summary>
+/// Where the planned time went, in minutes: planned production time = stops (availability loss)
+/// + slow running (performance loss) + time spent making scrap (quality loss) + fully productive time.
+/// </summary>
+public sealed record OeeLosses(
+    double PlannedProductionMinutes,
+    double AvailabilityLossMinutes,
+    double PerformanceLossMinutes,
+    double QualityLossMinutes,
+    double FullyProductiveMinutes);
 
 public static class OeeCalculator
 {
@@ -47,11 +59,19 @@ public static class OeeCalculator
             ? (availability == 0 ? 0 : null)
             : availability * performance * quality;
 
+        var ideal = i.IdealCycleTimeSeconds / 60.0;
+        var losses = new OeeLosses(
+            Math.Round(planned.TotalMinutes, 2),
+            Math.Round((planned - run).TotalMinutes, 2),
+            Math.Round(Math.Max(0, run.TotalMinutes - ideal * total), 2),
+            Math.Round(ideal * i.ScrapQty, 2),
+            Math.Round(ideal * i.GoodQty, 2));
+
         return new OeeResult(
             Math.Round(planned.TotalMinutes, 2), Math.Round(run.TotalMinutes, 2),
             Math.Round(i.PlannedDowntime.TotalMinutes, 2), Math.Round(i.UnplannedDowntime.TotalMinutes, 2),
             total, i.GoodQty, i.ScrapQty,
-            Round(availability), Round(performance), Round(quality), Round(oee));
+            Round(availability), Round(performance), Round(quality), Round(oee), losses);
     }
 
     private static double? Round(double? v) => v is null ? null : Math.Round(v.Value, 4);

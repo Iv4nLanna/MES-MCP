@@ -45,7 +45,8 @@ public sealed class MesTools(MesClient mes)
 
     [McpServerTool(Name = "get_oee", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "OEE")]
     [Description("OEE for a period, per machine, with its components: availability, performance and quality (ratios 0..1), planned production, run " +
-                 "and downtime minutes, and good/scrap counts in tubes. Planned stops (preventive maintenance) are excluded from planned time. " +
+                 "and downtime minutes, good/scrap counts in tubes, and a loss breakdown in minutes (availability, performance and quality losses, " +
+                 "fully productive time) that adds up to planned production time. Planned stops (preventive maintenance) are excluded from planned time. " +
                  "Use granularity day, shift or hour to see when a drop happened. Max period 31 days (hour granularity: 2 days).")]
     public Task<CallToolResult> GetOee(
         [Description("Start of the period. " + PeriodHelp)] string from,
@@ -94,6 +95,47 @@ public sealed class MesTools(MesClient mes)
         [Description(MachineHelp)] string? machine_code = null,
         CancellationToken ct = default)
         => mes.GetAsync("/api/downtime/reasons", new Dictionary<string, object?> { ["machine_code"] = machine_code }, ct);
+
+    [McpServerTool(Name = "get_machine_timeline", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "Machine timeline")]
+    [Description("Gantt-style timeline per machine for at most 2 days: RUN segments with the production order, and STOP segments with event_id, " +
+                 "reason and category. Start/end in UTC, durations in minutes. Use it to see what happened when, e.g. during one shift.")]
+    public Task<CallToolResult> GetMachineTimeline(
+        [Description("Start of the period. " + PeriodHelp)] string from,
+        [Description("End of the period (exclusive), at most 2 days after from. " + PeriodHelp)] string to,
+        [Description(MachineHelp)] string? machine_code = null,
+        CancellationToken ct = default)
+        => mes.GetAsync("/api/timeline", new Dictionary<string, object?> { ["machine_code"] = machine_code, ["from"] = from, ["to"] = to }, ct);
+
+    [McpServerTool(Name = "get_shift_report", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "Shift report")]
+    [Description("Shift handover report: per machine OEE with loss breakdown, number of stops, unclassified stops and top 3 causes; " +
+                 "the lots produced (lot = order x shift, good and scrap tubes at the cut-off saw); and SPC alarms on the outer diameter. " +
+                 "Shifts (UTC): A 06-14, B 14-22, C 22-06. Without arguments it returns the last completed shift.")]
+    public Task<CallToolResult> GetShiftReport(
+        [Description("Day the shift STARTS, yyyy-MM-dd (shift C of 2026-01-14 runs 22:00 to 06:00 on the 15th). Give it together with shift.")] string? date = null,
+        [Description("A, B or C. Give it together with date.")] string? shift = null,
+        CancellationToken ct = default)
+        => mes.GetAsync("/api/shift-report", new Dictionary<string, object?> { ["date"] = date, ["shift"] = shift }, ct);
+
+    [McpServerTool(Name = "get_spc_chart", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "SPC chart (outer diameter)")]
+    [Description("Statistical process control for the tube outer diameter measured at the cut-off saw (CUT-01) every 30 minutes. " +
+                 "Individuals chart of the deviation from nominal in mm: mean, sigma, control limits (UCL/LCL), spec limits (±0.15 mm), Cpk, " +
+                 "out-of-spec count and rule violations (BEYOND_3_SIGMA, RUN_OF_8) with timestamps. in_control=false means the process needs attention.")]
+    public Task<CallToolResult> GetSpcChart(
+        [Description("Start of the period. " + PeriodHelp)] string from,
+        [Description("End of the period (exclusive). " + PeriodHelp)] string to,
+        CancellationToken ct = default)
+        => mes.GetAsync("/api/spc", new Dictionary<string, object?> { ["machine_code"] = "CUT-01", ["characteristic"] = "OD", ["from"] = from, ["to"] = to }, ct);
+
+    [McpServerTool(Name = "trace_material", ReadOnly = true, Idempotent = true, OpenWorld = false, Title = "Material genealogy")]
+    [Description("Genealogy between steel coils, production orders and tube lots (lot = order x shift). Give exactly ONE key: " +
+                 "order_code -> coils, heats and lots of that order; coil_id -> the orders and lots made from that coil, plus other coils of the same heat (for a recall); " +
+                 "lot_code -> the coils that fed that lot and its diameter measurements. Lengths in m, weights in kg, quantities in tubes.")]
+    public Task<CallToolResult> TraceMaterial(
+        [Description("Production order, e.g. PO-0035.")] string? order_code = null,
+        [Description("Coil id, e.g. C-0310.")] string? coil_id = null,
+        [Description("Lot code ORDER-yyyyMMdd-SHIFT with the day the shift starts, e.g. PO-0035-20260114-C.")] string? lot_code = null,
+        CancellationToken ct = default)
+        => mes.GetAsync("/api/trace", new Dictionary<string, object?> { ["order_code"] = order_code, ["coil_id"] = coil_id, ["lot_code"] = lot_code }, ct);
 
     // ------------------------------------------------------------------ writes (two steps)
 

@@ -11,7 +11,7 @@ public sealed class Queries(MesDb db, PlantClock clock)
 
     public async Task<List<Machine>> ResolveMachinesAsync(string? machineCode, CancellationToken ct)
     {
-        var machines = await db.Machines.AsNoTracking().OrderBy(m => m.Type).ToListAsync(ct);
+        var machines = (await db.Machines.AsNoTracking().ToListAsync(ct)).OrderBy(m => m.Type).ToList(); // line order: forming, welding, cutting
         if (string.IsNullOrWhiteSpace(machineCode)) return machines;
         var m = machines.FirstOrDefault(x => string.Equals(x.Code, machineCode.Trim(), StringComparison.OrdinalIgnoreCase));
         return m is null

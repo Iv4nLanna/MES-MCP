@@ -24,6 +24,7 @@ builder.Services.AddScoped<PlantClock>();
 builder.Services.AddScoped<Queries>();
 builder.Services.AddScoped<ChangeService>();
 builder.Services.AddScoped<IngestService>();
+builder.Services.AddScoped<Industry>();
 
 var app = builder.Build();
 
@@ -69,6 +70,10 @@ api.MapGet("/downtime/top-causes", async (string? machine_code, string? from, st
 api.MapGet("/downtime/events", async (string? machine_code, string? from, string? to, bool? unclassified_only, int? limit, Queries q, CancellationToken ct)
     => Results.Ok(await q.DowntimeEventsAsync(machine_code, from, to, unclassified_only ?? false, limit, ct)));
 api.MapGet("/downtime/reasons", async (string? machine_code, Queries q, CancellationToken ct) => Results.Ok(await q.ReasonsAsync(machine_code, ct)));
+api.MapGet("/timeline", async (string? machine_code, string? from, string? to, Industry s, CancellationToken ct) => Results.Ok(await s.TimelineAsync(machine_code, from, to, ct)));
+api.MapGet("/shift-report", async (string? date, string? shift, Industry s, CancellationToken ct) => Results.Ok(await s.ShiftReportAsync(date, shift, ct)));
+api.MapGet("/spc", async (string? machine_code, string? characteristic, string? from, string? to, Industry s, CancellationToken ct) => Results.Ok(await s.SpcAsync(machine_code, characteristic, from, to, ct)));
+api.MapGet("/trace", async (string? order_code, string? coil_id, string? lot_code, Industry s, CancellationToken ct) => Results.Ok(await s.TraceAsync(order_code, coil_id, lot_code, ct)));
 api.MapGet("/changes", async (string? status, int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.ListAsync(status, limit, ct)));
 api.MapGet("/changes/{id:guid}", async (Guid id, ChangeService s, CancellationToken ct) => Results.Ok(await s.GetAsync(id, ct)));
 api.MapGet("/audit", async (int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.AuditAsync(limit, ct)));

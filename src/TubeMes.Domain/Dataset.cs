@@ -13,4 +13,7 @@ public sealed class SimulationDataset
     public List<ProductionRecord> Records { get; set; } = [];
     public List<DowntimeEvent> Downtimes { get; set; } = [];
     public List<MachineStatus> Statuses { get; set; } = [];
+    public List<Coil> Coils { get; set; } = [];
+    public List<CoilUsage> CoilUsages { get; set; } = [];
+    public List<QualityMeasurement> Measurements { get; set; } = [];
 }

@@ -66,6 +66,9 @@ public sealed class MesDb(DbContextOptions<MesDb> options) : DbContext(options)
     public DbSet<ProductionRecord> Records => Set<ProductionRecord>();
     public DbSet<DowntimeEvent> Downtimes => Set<DowntimeEvent>();
     public DbSet<MachineStatus> Statuses => Set<MachineStatus>();
+    public DbSet<Coil> Coils => Set<Coil>();
+    public DbSet<CoilUsage> CoilUsages => Set<CoilUsage>();
+    public DbSet<QualityMeasurement> Measurements => Set<QualityMeasurement>();
     public DbSet<ChangeRequest> Changes => Set<ChangeRequest>();
     public DbSet<AuditEntry> Audit => Set<AuditEntry>();
 
@@ -110,6 +113,22 @@ public sealed class MesDb(DbContextOptions<MesDb> options) : DbContext(options)
         {
             e.ToTable("machine_status").HasKey(x => x.MachineCode);
             e.Property(x => x.State).HasConversion<string>();
+        });
+        b.Entity<Coil>(e => { e.ToTable("coils").HasKey(x => x.CoilId); e.HasIndex(x => x.HeatNumber); });
+        b.Entity<CoilUsage>(e =>
+        {
+            e.ToTable("coil_usages").HasKey(x => x.Id);
+            e.HasIndex(x => x.OrderCode);
+            e.HasIndex(x => x.CoilId);
+            e.HasOne<Coil>().WithMany().HasForeignKey(x => x.CoilId);
+            e.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderCode);
+        });
+        b.Entity<QualityMeasurement>(e =>
+        {
+            e.ToTable("quality_measurements").HasKey(x => x.Id);
+            e.HasIndex(x => new { x.MachineCode, x.Characteristic, x.MeasuredAt });
+            e.HasOne<Machine>().WithMany().HasForeignKey(x => x.MachineCode);
+            e.HasOne<ProductionOrder>().WithMany().HasForeignKey(x => x.OrderCode);
         });
         b.Entity<ChangeRequest>(e =>
         {

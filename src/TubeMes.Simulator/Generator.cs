@@ -299,6 +299,8 @@ public static class Generator
         for (var k = 0; k < 2; k++) NewOrder(OrderStatus.Planned, o.SimulatedNow.AddHours(-rng.Next(1, 24)));
 
         ds.Orders = orders;
+        QualityData.AddCoils(ds, o);
+        QualityData.AddMeasurements(ds, o);
         return ds;
     }
 

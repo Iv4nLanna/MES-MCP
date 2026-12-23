@@ -22,6 +22,10 @@ public sealed class IngestService(MesDb db, TimeProvider time)
         db.Records.AddRange(ds.Records);
         db.Downtimes.AddRange(ds.Downtimes);
         db.Statuses.AddRange(ds.Statuses);
+        db.Coils.AddRange(ds.Coils);
+        await db.SaveChangesAsync(ct);
+        db.CoilUsages.AddRange(ds.CoilUsages);
+        db.Measurements.AddRange(ds.Measurements);
         db.Audit.Add(new AuditEntry
         {
             At = time.GetUtcNow(), Actor = actor, Action = "INGEST", EntityType = "plant", EntityId = "1",
@@ -32,6 +36,8 @@ public sealed class IngestService(MesDb db, TimeProvider time)
         // Explicit ids were inserted; move the identity sequences past them.
         await db.Database.ExecuteSqlRawAsync("SELECT setval(pg_get_serial_sequence('downtime_events','id'), (SELECT COALESCE(MAX(id),1) FROM downtime_events))", ct);
         await db.Database.ExecuteSqlRawAsync("SELECT setval(pg_get_serial_sequence('production_records','id'), (SELECT COALESCE(MAX(id),1) FROM production_records))", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT setval(pg_get_serial_sequence('coil_usages','id'), (SELECT COALESCE(MAX(id),1) FROM coil_usages))", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT setval(pg_get_serial_sequence('quality_measurements','id'), (SELECT COALESCE(MAX(id),1) FROM quality_measurements))", ct);
         await tx.CommitAsync(ct);
         return new { seed = ds.Seed, simulated_now = ds.SimulatedNow, orders = ds.Orders.Count, records = ds.Records.Count, downtimes = ds.Downtimes.Count };
     }

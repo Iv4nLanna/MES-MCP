@@ -54,8 +54,8 @@ public class McpServerTests(MesFixture f) : IAsyncLifetime
     {
         var tools = await _client.ListToolsAsync();
         var names = tools.Select(t => t.Name).ToHashSet();
-        Assert.Equal(11, names.Count);
-        foreach (var read in new[] { "get_plant_clock", "get_machine_status", "list_production_orders", "get_oee", "get_top_downtime_causes", "list_downtime_events", "list_downtime_reasons", "get_change_status" })
+        Assert.Equal(15, names.Count);
+        foreach (var read in new[] { "get_plant_clock", "get_machine_status", "list_production_orders", "get_oee", "get_top_downtime_causes", "list_downtime_events", "list_downtime_reasons", "get_change_status", "get_machine_timeline", "get_shift_report", "get_spc_chart", "trace_material" })
             Assert.True(tools.Single(t => t.Name == read).ProtocolTool.Annotations?.ReadOnlyHint, read);
         Assert.True(tools.Single(t => t.Name == "apply_change").ProtocolTool.Annotations?.DestructiveHint);
         Assert.All(tools, t => Assert.False(string.IsNullOrWhiteSpace(t.Description)));
@@ -77,6 +77,22 @@ public class McpServerTests(MesFixture f) : IAsyncLifetime
 
         var (causes, _) = await Call("get_top_downtime_causes", new() { ["machine_code"] = "WELD-01", ["from"] = from, ["to"] = to, ["top"] = 3 });
         Assert.Equal("IMPEDER_FAILURE", causes.GetProperty("causes")[0].GetProperty("reason_code").GetString());
+    }
+
+    [Fact]
+    public async Task Industry_tools_answer_through_mcp()
+    {
+        var (report, e1) = await Call("get_shift_report", new() { ["date"] = "2026-01-14", ["shift"] = "B" });
+        Assert.False(e1);
+        Assert.Equal("B", report.GetProperty("shift").GetString());
+
+        var (spc, e2) = await Call("get_spc_chart", new() { ["from"] = "2026-01-14T10:00:00Z", ["to"] = "2026-01-15T10:00:00Z" });
+        Assert.False(e2);
+        Assert.False(spc.GetProperty("in_control").GetBoolean());
+
+        var (trace, e3) = await Call("trace_material", new() { ["lot_code"] = "PO-0035" });
+        Assert.True(e3);
+        Assert.Equal("INVALID_LOT_CODE", trace.GetProperty("error_code").GetString());
     }
 
     [Fact]
