@@ -210,7 +210,7 @@ public sealed class Queries(MesDb db, PlantClock clock)
         var (f, t) = Periods.Parse(from, to, plant.SimulatedNow, plant.HistoryStart);
         var machines = await ResolveMachinesAsync(machineCode, ct);
         var data = await LoadAsync(machines, f, t, ct);
-        var list = data.Events.Where(e => !unclassifiedOnly || e.ReasonCode is null).OrderByDescending(e => e.Start).ToList();
+        var list = data.Events.Where(e => !unclassifiedOnly || e.ReasonCode is null).OrderByDescending(e => e.Start).ThenByDescending(e => e.Id).ToList();
         return new
         {
             as_of = plant.SimulatedNow,
