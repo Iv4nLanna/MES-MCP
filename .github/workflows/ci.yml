@@ -45,7 +45,7 @@ jobs:
         run: docker compose up -d --build
       - name: Smoke test
         run: ./scripts/smoke-test.sh
-      - name: Eval dry run (no LLM): SQL answers vs MCP tools
+      - name: "Eval dry run (no LLM): SQL answers vs MCP tools"
         run: dotnet run --project eval/TubeMes.Eval -- --dry-run
       - name: Logs
         if: always()
