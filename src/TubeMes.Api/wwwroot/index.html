@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tube Mill · MES</title>
   <link rel="stylesheet" href="app.css">
+  <script>try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}</script>
 </head>
 <body>
   <header class="bar">
@@ -13,92 +14,108 @@
       <span class="name">Tube Mill</span>
       <span class="tag">simulated · seed <span id="seed">-</span></span>
     </div>
-    <nav class="nav" aria-label="Sections"><a href="#line-h">Line</a><a href="#perf-h">Performance</a><a href="#quality-h">Quality</a><a href="#shift-h">Shift</a><a href="#queue-h">Orders</a><a href="#audit-h">Audit</a></nav>
-    <div class="clock"><span class="dot live" aria-hidden="true"></span><span id="clock">-</span><span class="sep">·</span><span id="shift">-</span></div>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button role="tab" type="button" data-tab="line" aria-selected="true">Line</button>
+      <button role="tab" type="button" data-tab="performance" aria-selected="false">Performance</button>
+      <button role="tab" type="button" data-tab="quality" aria-selected="false">Quality &amp; trace<span class="tab-flag" id="flag-quality" hidden></span></button>
+      <button role="tab" type="button" data-tab="approvals" aria-selected="false">Approvals<span class="tab-count" id="flag-approvals" hidden></span></button>
+    </nav>
+    <div class="clock"><span class="dot live" aria-hidden="true"></span><span id="clock">-</span><span class="sep">·</span><span id="shift">-</span>
+      <button id="theme" class="theme-btn" type="button" aria-label="Switch light or dark theme" title="Light / dark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></svg></button></div>
   </header>
 
+  <section class="kpis" id="kpis" aria-label="Plant at a glance"></section>
+
   <main>
-    <section class="hero" aria-labelledby="line-h">
-      <div class="hero-head">
-        <h1 id="line-h">Production line</h1>
-        <p class="muted" id="line-summary">Loading…</p>
-      </div>
-      <div id="line" class="line"></div>
-      <div id="current-order" class="current"></div>
-    </section>
-
-    <section class="panel" aria-labelledby="gantt-h">
-      <div class="section-head"><h2 id="gantt-h">Last 24 hours</h2><span class="muted">what each machine did, by order and stop</span></div>
-      <div id="gantt" class="chart"></div>
-      <div id="gantt-legend" class="legend"></div>
-    </section>
-
-    <section aria-labelledby="perf-h">
-      <div class="section-head"><h2 id="perf-h">Yesterday</h2><span class="muted" id="perf-day"></span></div>
-      <div id="machines" class="tiles"></div>
-    </section>
-
-    <div class="cols">
-      <section class="panel" aria-labelledby="loss-h">
-        <div class="section-head"><h2 id="loss-h">OEE losses</h2><span class="muted">minutes of planned time, yesterday</span></div>
-        <div id="loss-filter" class="seg" role="group" aria-label="Machine"></div>
-        <div id="losses" class="chart"></div>
+    <div class="tabpanel" id="tab-line" role="tabpanel" data-tab="line">
+      <section class="hero" aria-labelledby="line-h">
+        <div class="hero-head">
+          <h1 id="line-h">Production line</h1>
+          <p class="muted" id="line-summary">Loading…</p>
+        </div>
+        <div id="line" class="line"></div>
+        <div id="current-order" class="current"></div>
       </section>
-      <section class="panel" aria-labelledby="pareto-h">
-        <div class="section-head"><h2 id="pareto-h">Where the time went</h2><span class="muted">unplanned stops, yesterday</span></div>
-        <div id="pareto-filter" class="seg" role="group" aria-label="Machine filter"></div>
-        <div id="pareto" class="chart"></div>
+
+      <section class="panel" aria-labelledby="gantt-h">
+        <div class="section-head"><h2 id="gantt-h">Last 24 hours</h2><span class="muted">what each machine did, by order and stop</span></div>
+        <div id="gantt" class="chart"></div>
+        <div id="gantt-legend" class="legend"></div>
       </section>
-    </div>
 
-    <section class="panel" aria-labelledby="heat-h">
-      <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, darker is better</span></div>
-      <div id="heat" class="chart"></div>
-    </section>
-
-    <div class="cols" id="quality">
-      <section class="panel" aria-labelledby="quality-h">
-        <div class="section-head"><h2 id="quality-h">Outer diameter, SPC</h2><span class="muted">deviation from nominal at CUT-01, last 24 h</span><span id="spc-badge" class="badge"></span></div>
-        <div id="spc" class="chart"></div>
-        <div id="spc-stats" class="stats4"></div>
-        <div id="spc-notes" class="small muted"></div>
-      </section>
-      <section class="panel" aria-labelledby="trace-h">
-        <div class="section-head"><h2 id="trace-h">Genealogy</h2><span class="muted">coil → order → lot</span></div>
-        <form id="trace-form" class="trace-form" autocomplete="off">
-          <input id="trace-q" aria-label="Order, coil or lot" placeholder="PO-0035, C-0310 or PO-0035-20260114-C">
-          <button class="btn ghost" type="submit">Trace</button>
-        </form>
-        <div id="trace"></div>
-      </section>
-    </div>
-
-    <section class="panel" aria-labelledby="shift-h">
-      <div class="section-head"><h2 id="shift-h">Shift handover</h2><span class="muted" id="shift-period"></span></div>
-      <div id="shift-filter" class="seg" role="group" aria-label="Shift"></div>
-      <div id="shift-report"></div>
-    </section>
-
-    <div class="cols">
       <section class="panel" aria-labelledby="queue-h">
-        <div class="section-head"><h2 id="queue-h">Up next</h2><span class="muted">line sequence</span></div>
+        <div class="section-head"><h2 id="queue-h">Up next</h2><span class="muted">line sequence: priority, then due date</span></div>
         <ol id="queue" class="queue"></ol>
       </section>
-      <section class="panel" id="approvals" aria-labelledby="appr-h">
-        <div class="section-head"><h2 id="appr-h">Needs your approval</h2><span id="pending-count" class="count">0</span></div>
-        <p class="muted small">The AI can only propose changes. Nothing runs until a person approves it here with the approver key, which the AI never has.</p>
-        <form id="approver" class="approver" autocomplete="off">
-          <label>Name<input id="appr-name" value="supervisor" maxlength="60"></label>
-          <label>Approver key<input id="appr-key" type="password" placeholder="local-approver-key"></label>
-        </form>
-        <div id="pending"></div>
+    </div>
+
+    <div class="tabpanel" id="tab-performance" role="tabpanel" data-tab="performance" hidden>
+      <section aria-labelledby="perf-h">
+        <div class="section-head"><h2 id="perf-h">Yesterday</h2><span class="muted" id="perf-day"></span></div>
+        <div id="machines" class="tiles"></div>
+      </section>
+
+      <div class="cols">
+        <section class="panel" aria-labelledby="loss-h">
+          <div class="section-head"><h2 id="loss-h">OEE losses</h2><span class="muted">minutes of planned time, yesterday</span></div>
+          <div id="loss-filter" class="seg" role="group" aria-label="Machine"></div>
+          <div id="losses" class="chart"></div>
+        </section>
+        <section class="panel" aria-labelledby="pareto-h">
+          <div class="section-head"><h2 id="pareto-h">Where the time went</h2><span class="muted">unplanned stops, yesterday</span></div>
+          <div id="pareto-filter" class="seg" role="group" aria-label="Machine filter"></div>
+          <div id="pareto" class="chart"></div>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="heat-h">
+        <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, darker is better</span></div>
+        <div id="heat" class="chart"></div>
+      </section>
+
+      <section class="panel" aria-labelledby="shift-h">
+        <div class="section-head"><h2 id="shift-h">Shift handover</h2><span class="muted" id="shift-period"></span></div>
+        <div id="shift-filter" class="seg" role="group" aria-label="Shift"></div>
+        <div id="shift-report"></div>
       </section>
     </div>
 
-    <section class="panel" aria-labelledby="audit-h">
-      <div class="section-head"><h2 id="audit-h">Audit log</h2><span class="muted">every write: who, approver, before → after</span></div>
-      <ol id="audit" class="timeline"></ol>
-    </section>
+    <div class="tabpanel" id="tab-quality" role="tabpanel" data-tab="quality" hidden>
+      <div class="cols" id="quality">
+        <section class="panel" aria-labelledby="quality-h">
+          <div class="section-head"><h2 id="quality-h">Outer diameter, SPC</h2><span class="muted">deviation from nominal at CUT-01, last 24 h</span><span id="spc-badge" class="badge"></span></div>
+          <div id="spc" class="chart"></div>
+          <div id="spc-stats" class="stats4"></div>
+          <div id="spc-notes" class="small muted"></div>
+        </section>
+        <section class="panel" aria-labelledby="trace-h">
+          <div class="section-head"><h2 id="trace-h">Genealogy</h2><span class="muted">coil → order → lot</span></div>
+          <form id="trace-form" class="trace-form" autocomplete="off">
+            <input id="trace-q" aria-label="Order, coil or lot" placeholder="PO-0035, C-0310 or PO-0035-20260114-C">
+            <button class="btn ghost" type="submit">Trace</button>
+          </form>
+          <div id="trace"></div>
+        </section>
+      </div>
+    </div>
+
+    <div class="tabpanel" id="tab-approvals" role="tabpanel" data-tab="approvals" hidden>
+      <div class="cols cols-appr">
+        <section class="panel" id="approvals" aria-labelledby="appr-h">
+          <div class="section-head"><h2 id="appr-h">Needs your approval</h2><span id="pending-count" class="count">0</span></div>
+          <p class="muted small">The AI can only propose changes. Nothing runs until a person approves it here with the approver key, which the AI never has.</p>
+          <form id="approver" class="approver" autocomplete="off">
+            <label>Name<input id="appr-name" value="supervisor" maxlength="60"></label>
+            <label>Approver key<input id="appr-key" type="password" placeholder="local-approver-key"></label>
+          </form>
+          <div id="pending"></div>
+        </section>
+        <section class="panel" aria-labelledby="audit-h">
+          <div class="section-head"><h2 id="audit-h">Audit log</h2><span class="muted">every write: who, approver, before → after</span></div>
+          <ol id="audit" class="timeline"></ol>
+        </section>
+      </div>
+    </div>
   </main>
 
   <footer>MES-MCP · fictional plant · <a href="/api/clock">REST API</a> · MCP at <code>:5100/mcp</code></footer>

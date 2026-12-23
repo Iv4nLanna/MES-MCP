@@ -146,6 +146,8 @@ A deterministic, minute-by-minute simulation of a three-machine line (roll formi
 | One event per message, each with an id | QoS 1 can deliver twice; ids make the writes idempotent without extra state |
 | JSON topics instead of Sparkplug B | Readable in any client and easy to test; Sparkplug is the next step for real devices |
 | Tracing exported only when configured | Zero cost in tests; one environment variable turns it on |
+| Dashboard in the ISA-101 high-performance HMI style | Grey for normal, red for "act now", amber for "look at this". When everything is colourful, nothing stands out; here the one stop that needs a person is the only amber card on the line |
+| Tabs instead of one long page | A supervisor checks the six KPIs first, then opens one area. Alarm and pending badges on the tabs show where to look |
 
 ## Repository layout
 

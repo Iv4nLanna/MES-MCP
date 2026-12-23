@@ -79,12 +79,13 @@ Then ask: *"Why did the welding machine's OEE drop yesterday?"*
 - **A shop floor over MQTT:** the simulator publishes machine events like a PLC gateway; the MES subscribes. [Details](docs/details.md#shop-floor-over-mqtt-isa-95-level-2)
 - **Tracing:** each tool call is one OpenTelemetry trace from MCP to SQL, in Jaeger. [Details](#tracing)
 - **An evaluation harness** whose expected answers come from SQL, not from a text file. [How](#evaluation)
+- **An operator dashboard in the ISA-101 "high-performance HMI" style:** grey for normal running, colour only for what is abnormal (red needs action now, amber needs attention), six KPIs on top, four tabs (Line, Performance, Quality & trace, Approvals), dark and light themes, works on a phone.
 
-![Production line view: live machine state, OEE today, the order on the line and a 24-hour Gantt](docs/images/line.png)
+![Line tab: six KPIs on top, the three machines with only the welder's unexplained stop highlighted, the order on the line and a 24-hour Gantt in grey with stops in red and amber](docs/images/line.png)
 
 ![Quality view: SPC chart of the outer diameter with two alarms, and the genealogy of the running order from steel coils to tube lots](docs/images/quality.png)
 
-<sub>The dashboard is a thin page over the same REST API the MCP server uses. [Full page](docs/images/dashboard.png).</sub>
+<sub>The dashboard is a thin page over the same REST API the MCP server uses. More: [Line tab, full page](docs/images/dashboard.png) · [Performance tab, light theme](docs/images/performance-light.png) · [phone](docs/images/mobile.png).</sub>
 
 ## Architecture
 
@@ -272,7 +273,7 @@ Every MCP tool call is one trace from the MCP request to the SQL it caused, acro
 
 - **61 unit tests:** simulator determinism and physics, OEE math and losses, SPC math and rules, timeline segments, coil metres, lot codes, shift boundaries, input validation, payload hash, MQTT topics and payloads, alarm-agent rules, eval grader.
 - **38 integration tests** with a real PostgreSQL and a real Mosquitto broker (Testcontainers): the MQTT-loaded MES answers exactly like a REST-loaded twin, and duplicate or malformed messages change nothing; the alarm agent (scripted model) turns both alarms into pending proposals through the real MCP server and changes nothing; a lot hold needs approval like every write; the hosted-demo mode loads the history once; OEE from the API equals an independent calculation from the raw dataset; timeline, shift report, SPC and genealogy agree with the dataset, and every lot traces back to a coil; the MCP server, driven by the SDK's `McpClient`, answers the "why" question; **a write without approval is blocked and changes nothing**; the AI key cannot approve; stale, rejected and expired changes are refused; audit entries have who/approver/before/after.
-- **Playwright check** of the dashboard ([`scripts/dashboard-check.mjs`](scripts/dashboard-check.mjs)): line, Gantt, loss waterfall, SPC alarm, click-through genealogy and shift cards render, the approval flow works end to end, an alarm-agent proposal is marked and a held lot shows in genealogy, no console errors, no horizontal overflow at 420 px.
+- **Playwright check** of the dashboard ([`scripts/dashboard-check.mjs`](scripts/dashboard-check.mjs)): KPI strip (only the alarm KPI is red), tabs with alarm and pending badges, line, Gantt, loss waterfall, SPC alarm, click-through genealogy and shift cards render, the light theme persists, the approval flow works end to end, an alarm-agent proposal is marked and a held lot shows in genealogy, no console errors, no horizontal overflow at 420 px on any tab.
 - **GitHub Actions:** build, unit and integration tests, then `docker compose up --build` from scratch with a smoke test, a check that the MQTT load finished and that one MCP tool call is a complete trace in Jaeger, the alarm agent in detection-only mode, and the eval dry run.
 
 ## Limitations and next steps

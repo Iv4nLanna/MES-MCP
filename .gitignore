@@ -10,3 +10,4 @@ eval/results/run-*.json
 node_modules/
 .demo-frames/
 .demo-alarms.txt
+.design/

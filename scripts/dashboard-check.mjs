@@ -21,6 +21,12 @@ await page.waitForSelector("body[data-ready=true]", { timeout: 15000 });
 // The sticky header would cover element screenshots.
 const unstick = () => page.evaluate(() => (document.querySelector("header.bar").style.position = "relative"));
 await unstick();
+const tab = async (name) => { await page.locator(`.tabs [data-tab=${name}]`).click(); await page.waitForSelector(`#tab-${name}:not([hidden])`); };
+assert((await page.locator(".kpis .kpi").count()) === 6, "KPI strip shows six numbers");
+assert((await page.locator(".kpis .kpi.bad").count()) === 1, "only the active-alarms KPI is red");
+assert(await page.locator("#tab-line").isVisible() && !(await page.locator("#tab-quality").isVisible()), "Line tab is open by default, the others are hidden");
+assert(await page.locator("#flag-quality").isVisible(), "Quality tab carries an alarm dot while SPC is out of control");
+assert((await page.locator(".station.action").count()) === 1, "exactly one station is flagged as needing action (stop without a reason)");
 assert((await page.locator(".station").count()) === 3, "three stations on the line view");
 assert((await page.locator(".station.stopped").count()) >= 1, "at least one station shows as stopped");
 assert((await page.locator(".tile").count()) === 3, "three OEE tiles");
@@ -32,6 +38,12 @@ assert((await page.locator("#losses rect").count()) === 5, "OEE loss waterfall h
 assert((await page.locator("#spc-badge").getAttribute("class")).includes("alarm"), "SPC flags the diameter drift");
 assert(await page.locator("#spc circle.sp").count() >= 40, "SPC chart plots the 24 h samples");
 assert((await page.locator("#shift-report .sr").count()) >= 3, "shift handover shows one card per machine");
+await page.screenshot({ path: `${OUT}/dashboard.png`, fullPage: true });
+const ganttBottom = await page.evaluate(() => document.querySelector("#gantt").closest("section").getBoundingClientRect().bottom + scrollY);
+await page.screenshot({ path: `${OUT}/line.png`, clip: { x: 0, y: 0, width: 1440, height: Math.ceil(ganttBottom) + 20 } });
+await page.locator(".kpis .kpi.bad").click();
+await page.waitForSelector("#tab-quality:not([hidden])");
+assert(new URL(page.url()).hash === "#quality", "clicking the alarm KPI opens the Quality tab");
 assert(await page.locator("#trace button.node").count() >= 3, "genealogy shows coils, order and lots");
 const coil = await page.locator("#trace .col-title + button.node").first().getAttribute("data-q");
 await page.locator("#trace .col-title + button.node").first().click();
@@ -45,9 +57,8 @@ assert(true, "empty genealogy query shows the API's error");
 await page.locator("#trace-q").fill((await page.locator("#current-order").textContent()).match(/PO-\d{4}/)[0]);
 await page.locator("#trace-form button").click();
 await page.waitForSelector("#trace .node.focus");
-await page.screenshot({ path: `${OUT}/dashboard.png`, fullPage: true });
-await page.locator("section[aria-labelledby=line-h]").screenshot({ path: `${OUT}/line.png` });
 await page.locator("#quality").screenshot({ path: `${OUT}/quality.png` });
+await tab("performance");
 
 // Hover the trend chart to prove the tooltip works.
 await page.locator("#machines .spark svg").first().scrollIntoViewIfNeeded();
@@ -66,6 +77,9 @@ const proposal = await fetch(`${BASE}/api/changes/downtime-reason`, {
 });
 assert(proposal.status === 201, "proposal accepted by the MES");
 const change = await proposal.json();
+await page.waitForSelector("#flag-approvals:not([hidden])", { timeout: 10000 });
+assert(await page.locator("#flag-approvals").textContent() === "1", "Approvals tab shows the pending count");
+await tab("approvals");
 await page.waitForSelector(`.change[data-id="${change.change_id}"]`, { timeout: 10000 });
 assert(true, "pending change shows up on the dashboard");
 await page.locator("#approvals").screenshot({ path: `${OUT}/approval.png` });
@@ -91,6 +105,7 @@ assert(applied.status === 200, "apply after approval succeeds");
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]");
 await unstick();
+assert(await page.locator("#tab-approvals").isVisible(), "the open tab survives a reload (URL hash)");
 assert((await page.locator("#audit").textContent()).includes("SET_DOWNTIME_REASON"), "audit log shows the applied change");
 assert((await page.locator("#audit").textContent()).includes("supervisor-demo"), "audit log names the approver");
 await page.locator("#audit").screenshot({ path: `${OUT}/audit.png` });
@@ -113,16 +128,34 @@ await page.locator(`.change[data-id="${hold.change_id}"] .approve`).click();
 await page.waitForSelector(`.change[data-id="${hold.change_id}"]`, { state: "detached", timeout: 10000 });
 const holdApplied = await fetch(`${BASE}/api/changes/${hold.change_id}/apply`, { method: "POST", headers: { "X-Api-Key": MCP_KEY, "X-Actor": "ai-agent via mcp (alarm-agent)" } });
 assert(holdApplied.status === 200, "approved lot hold applies");
+await tab("quality");
 await page.fill("#trace-q", "PO-0036"); await page.locator("#trace-form button").click();
 await page.waitForSelector('#trace .node.held', { timeout: 10000 });
 assert(true, "genealogy shows the lot on hold");
 
+// Light theme from the header toggle, kept across reloads.
+await page.locator("#theme").click();
+assert(await page.evaluate(() => document.documentElement.dataset.theme) === "light", "theme toggle switches to light");
+await tab("performance");
+await page.waitForTimeout(300);
+await page.screenshot({ path: `${OUT}/performance-light.png`, fullPage: true });
+await page.reload({ waitUntil: "networkidle" }); await page.waitForSelector("body[data-ready=true]");
+assert(await page.evaluate(() => document.documentElement.dataset.theme) === "light", "light theme survives a reload");
+await page.locator("#theme").click();
+
 // Narrow screen.
-const mobile = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2 });
+const mobile = await browser.newPage({ viewport: { width: 420, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
 await mobile.goto(BASE, { waitUntil: "networkidle" });
 await mobile.waitForSelector("body[data-ready=true]");
-const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
-assert(!overflow, "no horizontal overflow at 420px");
+for (const name of ["line", "performance", "quality", "approvals"]) {
+  await mobile.locator(`.tabs [data-tab=${name}]`).click();
+  await mobile.waitForSelector(`#tab-${name}:not([hidden])`);
+  const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+  assert(!overflow, `no horizontal overflow at 420px on the ${name} tab`);
+}
+await mobile.locator(".tabs [data-tab=line]").click();
+await mobile.waitForTimeout(600); // let the tab fade-in finish
+await mobile.screenshot({ path: `${OUT}/mobile.png` });
 
 assert(errors.length === 0, "no console or page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
 await browser.close();

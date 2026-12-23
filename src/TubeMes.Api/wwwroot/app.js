@@ -1,7 +1,8 @@
 // Dashboard for the fictional MES. Read-only except the approval buttons, which need the approver key.
 "use strict";
 const ORDER = ["FORM-01", "WELD-01", "CUT-01"];
-const COLOR = { "FORM-01": "var(--s-form)", "WELD-01": "var(--s-weld)", "CUT-01": "var(--s-cut)" };
+// ISA-101 style: machines are not colour-coded. Normal running is grey; red and amber mean abnormal.
+const COLOR = { "FORM-01": "var(--run)", "WELD-01": "var(--run)", "CUT-01": "var(--run)" };
 const LABEL = { "FORM-01": "Forming", "WELD-01": "Welding", "CUT-01": "Cutting" };
 const ICON = {
   "FORM-01": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="7" cy="8" r="4"/><circle cx="17" cy="16" r="4"/><path d="M2 20h20"/></svg>',
@@ -19,17 +20,17 @@ const t = (iso) => (iso ? iso.replace("T", " ").slice(0, 16) : "-");
 const DASH = { headers: { "X-Dashboard": "1" } }; // marks polling reads so tracing can leave them out
 const get = async (url) => { const r = await fetch(url, DASH); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
 const isoZ = (ms) => new Date(ms).toISOString().replace(".000Z", "Z");
-let clock, paretoMachine = "";
+let clock, paretoMachine = "", lineState, pendingCount = 0;
 
 const tip = $("tooltip");
 function showTip(e, html) { tip.innerHTML = html; tip.hidden = false; tip.style.left = Math.min(e.clientX + 14, innerWidth - 270) + "px"; tip.style.top = e.clientY + 14 + "px"; }
 function hideTip() { tip.hidden = true; }
 
-function ring(value, color) {
+function ring(value) {
   const r = 32, c = 2 * Math.PI * r, v = value ?? 0;
   return `<svg class="ring" viewBox="0 0 84 84" role="img" aria-label="OEE today ${pct(value)}">
     <circle class="track" cx="42" cy="42" r="${r}" fill="none" stroke-width="7"/>
-    <circle cx="42" cy="42" r="${r}" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round"
+    <circle class="arc" cx="42" cy="42" r="${r}" fill="none" stroke-width="7" stroke-linecap="round"
       stroke-dasharray="${(c * v).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 42 42)"/>
     <text class="val" x="42" y="44" text-anchor="middle">${value == null ? "–" : Math.round(v * 100) + "%"}</text>
     <text class="cap" x="42" y="56" text-anchor="middle">OEE today</text></svg>`;
@@ -52,11 +53,12 @@ async function renderLine() {
           ? `<div class="alert known"><span>■</span><span>Stopped: <b>${esc(ev.reason_code)}</b></span></div>`
           : `<div class="alert"><span>⚠</span><span><b>Reason not recorded</b> · stop #${ev.event_id}</span></div>`)
       : "";
-    return `<article class="station ${stopped ? "stopped" : "running"}" style="--mc:${COLOR[code]}" data-code="${code}">
+    const action = stopped && ev && !ev.reason_code;
+    return `<article class="station ${stopped ? "stopped" : "running"}${action ? " action" : ""}" data-code="${code}">
       <div class="st-top"><div class="st-icon">${ICON[code]}</div>
         <div><div class="st-name">${LABEL[code]}</div><div class="st-sub">${esc(code)} · ${esc(m.machine_name)}</div></div>
         <span class="pill ${stopped ? "stop" : "run"}"><span class="dot"></span>${stopped ? "Stopped" : "Running"}</span></div>
-      <div class="st-body">${ring(o.oee, COLOR[code])}
+      <div class="st-body">${ring(o.oee)}
         <div class="facts">
           <div><span>${stopped ? "Stopped for" : "Running for"}</span><b>${Math.round(m.minutes_in_state)} min</b></div>
           <div><span>Last hour</span><b>${m.last_hour.good_qty.toLocaleString("en-US")} good</b></div>
@@ -66,6 +68,7 @@ async function renderLine() {
   const belt = (i) => `<div class="belt ${s.machines.find((x) => x.machine_code === ORDER[i]).state === "STOPPED" ? "halt" : ""}" aria-hidden="true"></div>`;
   $("line").innerHTML = `<div class="endcap">${COIL}Steel coil</div>${stations[0]}${belt(0)}${stations[1]}${belt(1)}${stations[2]}<div class="endcap">${TUBES}Tubes</div>`;
 
+  lineState = { s, today, order: orders.orders[0] };
   const stoppedList = s.machines.filter((m) => m.state === "STOPPED");
   const unclassified = stoppedList.filter((m) => m.open_downtime && !m.open_downtime.reason_code).length;
   $("line-summary").textContent = stoppedList.length === 0 ? "All three machines are running."
@@ -98,9 +101,9 @@ async function renderTiles() {
     const p = b.machines.find((x) => x.machine_code === code).total;
     const diff = (o.oee - p.oee) * 100;
     const bar = (label, v) => `<div class="apq-row"><span>${label}</span><div class="mini"><div style="width:${((v ?? 0) * 100).toFixed(1)}%"></div></div><b>${pct(v)}</b></div>`;
-    return `<article class="tile" style="--mc:${COLOR[code]}" data-code="${code}">
+    return `<article class="tile" data-code="${code}">
       <div class="tile-top"><span class="sw"></span>${LABEL[code]} <span class="muted small">${code}</span>
-        <span class="delta ${diff < 0 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${Math.abs(diff).toFixed(1)} pts</span></div>
+        <span class="delta ${diff < -2 ? "down" : "up"}">${diff < 0 ? "▼" : "▲"} ${Math.abs(diff).toFixed(1)} pts</span></div>
       <div class="big">${pct(o.oee)}<small>OEE</small></div>
       <div class="spark" data-code="${code}"></div>
       <div class="apq">${bar("Availability", o.availability)}${bar("Performance", o.performance)}${bar("Quality", o.quality)}</div>
@@ -118,9 +121,9 @@ async function renderTiles() {
     const el = document.querySelector(`.spark[data-code="${code}"]`);
     el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${code} daily OEE, 14 days">
       <line x1="0" x2="${W}" y1="${yy(0.8)}" y2="${yy(0.8)}" stroke="var(--grid)" stroke-dasharray="3 4"/>
-      <polyline fill="none" stroke="${COLOR[code]}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts.map((p, i) => `${x(i)},${yy(p.v)}`).join(" ")}"/>
-      <circle cx="${x(pts.length - 1)}" cy="${yy(last.v)}" r="3.5" fill="${COLOR[code]}"/>
-      <circle class="hov" r="4" fill="var(--surface)" stroke="${COLOR[code]}" stroke-width="2" visibility="hidden"/>
+      <polyline fill="none" stroke="var(--ink-2)" stroke-width="1.75" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${pts.map((p, i) => `${x(i)},${yy(p.v)}`).join(" ")}"/>
+      <circle cx="${x(pts.length - 1)}" cy="${yy(last.v)}" r="3.5" fill="var(--ink)"/>
+      <circle class="hov" r="4" fill="var(--surface)" stroke="var(--ink)" stroke-width="2" visibility="hidden"/>
       <rect x="0" y="0" width="${W}" height="${H}" fill="transparent"/></svg>`;
     const svg = el.querySelector("svg"), hov = svg.querySelector(".hov");
     svg.addEventListener("mousemove", (e) => {
@@ -143,7 +146,7 @@ async function renderPareto() {
     const w = Math.max(4, ((W - L - R) * c.minutes) / max), yy = 2 + i * rowH;
     return `<g class="pbar" data-i="${i}"><rect x="0" y="${yy}" width="${W}" height="${rowH}" fill="transparent"/>
       <text class="lbl" x="${L - 12}" y="${yy + 21}" text-anchor="end">${esc(c.reason_code)}</text>
-      <rect x="${L}" y="${yy + 9}" width="${w}" height="${rowH - 18}" rx="4" fill="${i === 0 ? "var(--s-form)" : "color-mix(in srgb, var(--s-form) 55%, var(--surface))"}"/>
+      <rect x="${L}" y="${yy + 9}" width="${w}" height="${rowH - 18}" rx="4" fill="${i === 0 ? "var(--ink-2)" : "var(--run-2)"}"/>
       <text x="${L + w + 8}" y="${yy + 21}"><tspan class="lbl">${c.minutes}</tspan> min · ${(c.share_of_total * 100).toFixed(0)}%</text></g>`;
   }).join("")}</svg>` : `<p class="empty">No unplanned stops.</p>`;
   $("pareto").querySelectorAll(".pbar").forEach((g) => {
@@ -160,7 +163,7 @@ async function renderPareto() {
 async function renderHeat() {
   const y = clock.yesterday;
   const r = await get(`/api/oee?from=${enc(y.from)}&to=${enc(y.to)}&granularity=hour`);
-  const W = $("heat").clientWidth < 700 ? 640 : 1200, L = 92, T = 18, cw = (W - L) / 24, ch = 30, gap = 8;
+  const W = document.querySelector("main").clientWidth < 700 ? 640 : 1200, L = 92, T = 18, cw = (W - L) / 24, ch = 30, gap = 8;
   const steps = ["var(--seq-0)", "var(--seq-1)", "var(--seq-2)", "var(--seq-3)", "var(--seq-4)"];
   const color = (v) => (v == null ? "var(--grid)" : steps[Math.max(0, Math.min(4, Math.floor((v - 0.4) / 0.12)))]);
   let g = "";
@@ -191,7 +194,7 @@ async function renderGantt() {
   let g = "";
   for (let h = 0; h <= 24; h += 2) {
     const ms = f0 + h * 3600e3, xx = L + (h / 24) * (W - L - R);
-    g += `<text x="${xx}" y="12" text-anchor="middle">${new Date(ms).toISOString().slice(11, 16)}</text><line x1="${xx}" x2="${xx}" y1="16" y2="${T + 3 * (rowH + gap) - gap}" stroke="var(--grid)"/>`;
+    g += `<text x="${xx}" y="12" text-anchor="${h === 24 ? "end" : h === 0 ? "start" : "middle"}">${new Date(ms).toISOString().slice(11, 16)}</text><line x1="${xx}" x2="${xx}" y1="16" y2="${T + 3 * (rowH + gap) - gap}" stroke="var(--grid)"/>`;
   }
   const orderIdx = new Map(); let k = 0;
   const segs = [];
@@ -204,18 +207,18 @@ async function renderGantt() {
       if (s.kind === "RUN") {
         if (!orderIdx.has(s.order_code)) orderIdx.set(s.order_code, k++);
         const alt = orderIdx.get(s.order_code) % 2 === 1;
-        g += `<rect class="gs" data-i="${i}" x="${x0}" y="${y}" width="${w}" height="${rowH}" fill="${alt ? `color-mix(in srgb, ${COLOR[code]} 55%, var(--surface))` : COLOR[code]}"/>`;
-        if (w > 64) g += `<text x="${x0 + 6}" y="${y + rowH / 2 + 4}" style="fill:#fff;font-size:11px;pointer-events:none">${esc(s.order_code)}</text>`;
+        g += `<rect class="gs" data-i="${i}" x="${x0}" y="${y}" width="${w}" height="${rowH}" fill="${alt ? "var(--run-2)" : "var(--run)"}"/>`;
+        if (w > 64) g += `<text x="${x0 + 6}" y="${y + rowH / 2 + 4}" style="fill:var(--on-run);font-size:11px;font-weight:600;pointer-events:none">${esc(s.order_code)}</text>`;
       } else {
-        const fill = s.category === "PLANNED" ? "var(--ink-3)" : s.reason_code ? "var(--bad)" : "var(--warn)";
+        const fill = s.category === "PLANNED" ? "url(#hatch)" : s.reason_code ? "var(--bad)" : "var(--warn)";
         g += `<rect class="gs" data-i="${i}" x="${x0}" y="${y - 3}" width="${w}" height="${rowH + 6}" rx="2" fill="${fill}"/>`;
       }
     });
   });
   const nowX = x(to);
   g += `<line x1="${nowX}" x2="${nowX}" y1="16" y2="${T + 3 * (rowH + gap) - gap + 4}" stroke="var(--ink)" stroke-width="1.5"/>`;
-  $("gantt").innerHTML = `<svg viewBox="0 0 ${W} ${T + 3 * (rowH + gap)}" role="img" aria-label="Machine timeline, last 24 hours">${g}</svg>`;
-  $("gantt-legend").innerHTML = `<span class="sq" style="background:var(--s-form)"></span>running (shade changes with the order)<span class="sq" style="background:var(--bad)"></span>stop with reason<span class="sq" style="background:var(--warn)"></span>stop without reason<span class="sq" style="background:var(--ink-3)"></span>planned maintenance`;
+  $("gantt").innerHTML = `<svg viewBox="0 0 ${W} ${T + 3 * (rowH + gap)}" role="img" aria-label="Machine timeline, last 24 hours"><defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="var(--idle)"/><line x1="0" y1="0" x2="0" y2="6" stroke="var(--ink-3)" stroke-width="2"/></pattern></defs>${g}</svg>`;
+  $("gantt-legend").innerHTML = `<span class="sq" style="background:var(--run)"></span>running (shade changes with the order)<span class="sq" style="background:var(--bad)"></span>unplanned stop<span class="sq" style="background:var(--warn)"></span>stop without a reason (needs action)<span class="sq" style="background:repeating-linear-gradient(45deg,var(--idle) 0 3px,var(--ink-3) 3px 5px)"></span>planned maintenance`;
   $("gantt").querySelectorAll(".gs").forEach((el) => {
     const { code, s } = segs[+el.dataset.i];
     el.addEventListener("mousemove", (e) => showTip(e, s.kind === "RUN"
@@ -233,11 +236,11 @@ async function renderLosses() {
   const m = lossData.machines.find((mm) => mm.machine_code === lossMachine), l = m.total.losses;
   const P = l.planned_production_minutes;
   const bars = [
-    { name: "Planned time", from: 0, to: P, fill: "var(--ink-3)", v: P },
+    { name: "Planned time", from: 0, to: P, fill: "var(--run-2)", v: P },
     { name: "Stops", from: P - l.availability_loss_minutes, to: P, fill: "var(--bad)", v: -l.availability_loss_minutes, tag: "availability" },
     { name: "Slow running", from: P - l.availability_loss_minutes - l.performance_loss_minutes, to: P - l.availability_loss_minutes, fill: "var(--warn)", v: -l.performance_loss_minutes, tag: "performance" },
-    { name: "Scrap", from: l.fully_productive_minutes, to: l.fully_productive_minutes + l.quality_loss_minutes, fill: "color-mix(in srgb, var(--bad) 60%, var(--warn))", v: -l.quality_loss_minutes, tag: "quality" },
-    { name: "Productive", from: 0, to: l.fully_productive_minutes, fill: COLOR[lossMachine], v: l.fully_productive_minutes, tag: `OEE ${pct(m.total.oee)}` },
+    { name: "Scrap", from: l.fully_productive_minutes, to: l.fully_productive_minutes + l.quality_loss_minutes, fill: "color-mix(in srgb, var(--bad) 55%, var(--warn))", v: -l.quality_loss_minutes, tag: "quality" },
+    { name: "Productive", from: 0, to: l.fully_productive_minutes, fill: "var(--ink-2)", v: l.fully_productive_minutes, tag: `OEE ${pct(m.total.oee)}` },
   ];
   const W = 560, H = 230, B = 40, T = 22, bw = 64, gapW = (W - bars.length * bw) / (bars.length + 1);
   const yv = (v) => T + (1 - v / P) * (H - T - B);
@@ -270,11 +273,11 @@ async function renderSpc() {
   let g = hl(r.usl_mm, "var(--bad)", "1 3", "USL") + hl(r.lsl_mm, "var(--bad)", "1 3", "LSL") + hl(r.ucl_mm, "var(--ink-2)", "5 4", "UCL") + hl(r.lcl_mm, "var(--ink-2)", "5 4", "LCL") + hl(r.mean_deviation_mm, "var(--grid)", "", "x̄");
   [-0.1, 0, 0.1].forEach((v) => (g += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v.toFixed(2)}</text>`));
   for (let h = 0; h <= 24; h += 6) g += `<text x="${L + (h / 24) * (W - L - R)}" y="${H - 6}" text-anchor="middle">${new Date(f0 + h * 3600e3).toISOString().slice(11, 16)}</text>`;
-  g += `<polyline fill="none" stroke="var(--s-cut)" stroke-width="1.5" points="${r.points.map((p) => `${x(p.at)},${y(p.deviation_mm)}`).join(" ")}"/>`;
+  g += `<polyline fill="none" stroke="var(--ink-3)" stroke-width="1.25" points="${r.points.map((p) => `${x(p.at)},${y(p.deviation_mm)}`).join(" ")}"/>`;
   r.points.forEach((p, i) => {
     g += bad.has(p.at)
       ? `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="5.5" fill="var(--bad)" stroke="var(--surface)" stroke-width="2"/>`
-      : `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="3" fill="var(--s-cut)"/>`;
+      : `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="3" fill="var(--ink-2)"/>`;
   });
   $("spc").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Outer diameter control chart">${g}</svg>`;
   $("spc").querySelectorAll(".sp").forEach((el) => {
@@ -339,17 +342,17 @@ async function renderShift() {
   $("shift-filter").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { shiftSel = opts[+b.dataset.i]; renderShift(); }));
   const cards = ORDER.map((code) => {
     const m = r.machines.find((x) => x.machine_code === code), top = m.top_causes[0];
-    return `<div class="sr" style="--mc:${COLOR[code]}"><div class="head"><span class="sw"></span>${LABEL[code]}</div>
+    return `<div class="sr"><div class="head"><span class="sw"></span>${LABEL[code]}</div>
       <div class="oee">${pct(m.oee.oee)}</div>
       <ul><li><b>${m.stops}</b> stops · <b>${m.oee.unplanned_downtime_minutes}</b> min unplanned</li>
-      <li>${m.unclassified_stops ? `<b style="color:var(--warn)">${m.unclassified_stops}</b> without a reason` : "all stops classified"}</li>
+      <li>${m.unclassified_stops ? `<b class="w">${m.unclassified_stops}</b> without a reason` : "all stops classified"}</li>
       <li>top cause: <b>${top ? `${esc(top.reason_code)}</b> (${top.minutes} min)` : "none</b>"}</li>
       <li><b>${m.oee.good_qty.toLocaleString("en-US")}</b> good · <b>${m.oee.scrap_qty}</b> scrap</li></ul></div>`;
   }).join("");
   const q = r.quality.violations;
   $("shift-report").innerHTML = `<div class="shift-grid">${cards}<div class="sr"><div class="head">Lots and quality</div>
     <ul>${r.lots.map((l) => `<li><b>${esc(l.lot_code)}</b>${l.on_hold ? ` <span class="badge alarm">on hold</span>` : ""} · ${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</li>`).join("") || "<li>no lots</li>"}</ul>
-    <ul><li>${q.length ? `<b style="color:var(--bad-ink)">${q.length} SPC alarm${q.length > 1 ? "s" : ""}</b> on Ø: ${esc(q.at(-1).description.toLowerCase())}` : "Ø in control during the shift"}</li></ul></div></div>`;
+    <ul><li>${q.length ? `<b class="a">${q.length} SPC alarm${q.length > 1 ? "s" : ""}</b> on Ø: ${esc(q.at(-1).description.toLowerCase())}` : "Ø in control during the shift"}</li></ul></div></div>`;
 }
 
 // ---------- queue ----------
@@ -378,6 +381,7 @@ const TITLE = {
 };
 async function renderPending() {
   const r = await get("/api/changes?status=pending");
+  pendingCount = r.changes.length;
   $("pending-count").textContent = r.changes.length;
   $("pending-count").classList.toggle("has", r.changes.length > 0);
   $("pending").innerHTML = r.changes.length ? r.changes.map((c) => `<div class="change" data-id="${esc(c.change_id)}">
@@ -401,10 +405,11 @@ async function decide(el, action) {
   });
   if (!res.ok) { const b = await res.json().catch(() => ({})); err.hidden = false; err.textContent = `${b.error_code || res.status}: ${b.message || ""}`; return; }
   await Promise.all([renderPending(), renderAudit()]);
+  renderKpis();
 }
 
 // ---------- audit ----------
-const ACCENT = { INGEST: "var(--ink-3)", APPROVE_CHANGE: "var(--good)", REJECT_CHANGE: "var(--bad)" };
+const ACCENT = { INGEST: "var(--ink-3)", APPROVE_CHANGE: "var(--ink)", REJECT_CHANGE: "var(--ink-3)", PLACE_LOT_HOLD: "var(--bad)" };
 const ACTION = { INGEST: "Plant history loaded", APPROVE_CHANGE: "Change approved", REJECT_CHANGE: "Change rejected", SET_DOWNTIME_REASON: "Stop reason set", SET_ORDER_PRIORITY: "Order priority changed", PLACE_LOT_HOLD: "Lot put on quality hold" };
 function changes(before, after) {
   const v = (x) => (x == null ? "empty" : typeof x === "object" ? JSON.stringify(x) : String(x));
@@ -414,12 +419,64 @@ function changes(before, after) {
 }
 async function renderAudit() {
   const r = await get("/api/audit?limit=6");
-  $("audit").innerHTML = r.entries.map((a) => `<li style="--ac:${ACCENT[a.action] ?? "var(--s-form)"}">
+  $("audit").innerHTML = r.entries.map((a) => `<li style="--ac:${ACCENT[a.action] ?? "var(--ink-2)"}">
     <div class="t">${t(a.at)} UTC</div>
     <div class="what">${esc(ACTION[a.action] ?? a.action)} <span class="muted small">· ${esc(a.entity_type)} ${esc(a.entity_id.length > 12 ? a.entity_id.slice(0, 8) + "…" : a.entity_id)}</span> <span class="muted small">(${esc(a.action)})</span></div>
     <div class="who">by ${esc(a.actor)}${a.approved_by ? ` · approved by ${esc(a.approved_by)}` : ""}</div>
     <div class="chg">${changes(a.before, a.after)}</div></li>`).join("") || `<p class="empty">No entries yet.</p>`;
 }
+
+// ---------- KPI strip: the six numbers a supervisor checks first ----------
+function renderKpis() {
+  if (!lineState) return;
+  const { s, today, order } = lineState;
+  const running = s.machines.filter((m) => m.state === "RUNNING").length;
+  const unclassified = s.machines.filter((m) => m.state === "STOPPED" && m.open_downtime && !m.open_downtime.reason_code);
+  const oees = ORDER.map((c) => ({ c, v: today.machines.find((x) => x.machine_code === c).total.oee }));
+  const worst = oees.reduce((a, b) => ((b.v ?? 1) < (a.v ?? 1) ? b : a));
+  const cut = today.machines.find((x) => x.machine_code === "CUT-01").total;
+  const spcAlarm = spcState && !spcState.in_control;
+  const alarms = unclassified.length + (spcAlarm ? 1 : 0);
+  const alarmText = [...unclassified.map((m) => `stop #${m.open_downtime.event_id} no reason`), spcAlarm ? "SPC Ø" : ""].filter(Boolean).join(" · ") || "none active";
+  const p = order ? Math.min(1, order.quantity_good_cut / order.quantity_planned) : 0;
+  const tile = (go, k, v, sub, cls = "", extra = "") => `<button type="button" class="kpi ${cls}" data-go="${go}"><span class="k">${k}</span><span class="v">${v}</span>${extra}<span class="s">${sub}</span></button>`;
+  $("kpis").innerHTML =
+    tile("line", "Machines running", `${running}<small>/ 3</small>`, running === 3 ? "all running" : `${3 - running} stopped`, running < 3 ? "warn" : "") +
+    tile("performance", "OEE today", pct(worst.v, 0), `lowest station · ${LABEL[worst.c]}`) +
+    tile("performance", "Good tubes today", cut.good_qty.toLocaleString("en-US"), `${cut.scrap_qty} scrap at the saw`) +
+    tile("line", "Order on the line", order ? esc(order.order_code) : "–", order ? `${Math.round(p * 100)}% · due ${t(order.due_at).slice(5)}${order.late ? " · late" : ""}` : "no order", order?.late ? "warn" : "",
+      `<span class="bar-mini"><div style="width:${(p * 100).toFixed(1)}%"></div></span>`) +
+    tile(spcAlarm ? "quality" : "line", "Active alarms", alarms, alarmText, alarms ? "bad" : "") +
+    tile("approvals", "Waiting for approval", pendingCount, pendingCount ? "proposed, not applied" : "nothing waiting", pendingCount ? "warn" : "");
+  $("kpis").querySelectorAll(".kpi").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.go)));
+  $("flag-quality").hidden = !spcAlarm;
+  $("flag-approvals").hidden = pendingCount === 0;
+  $("flag-approvals").textContent = pendingCount;
+}
+
+// ---------- tabs and theme ----------
+const TABS = ["line", "performance", "quality", "approvals"];
+function showTab(name, push = true) {
+  if (!TABS.includes(name)) name = "line";
+  document.querySelectorAll(".tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  document.querySelectorAll(".tabpanel").forEach((p) => (p.hidden = p.dataset.tab !== name));
+  if (push && location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+}
+document.querySelectorAll(".tabs [role=tab]").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+document.querySelector(".tabs").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  const cur = TABS.indexOf(document.querySelector(".tabs [aria-selected=true]").dataset.tab);
+  const next = TABS[(cur + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length];
+  showTab(next); document.querySelector(`.tabs [data-tab=${next}]`).focus();
+});
+addEventListener("hashchange", () => showTab(location.hash.slice(1), false));
+$("theme").addEventListener("click", () => {
+  const cur = document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const next = cur === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch {}
+});
+showTab(location.hash.slice(1), false);
 
 async function boot() {
   try { clock = await get("/api/clock"); }
@@ -435,11 +492,13 @@ async function boot() {
   const current = (await get("/api/orders?status=in_progress&limit=1")).orders[0];
   await Promise.all([renderLine(), renderGantt(), renderTiles(), renderLosses(), renderPareto(), renderHeat(), renderSpc(), renderTrace(current?.order_code ?? "PO-0001"), renderShift(), renderQueue(), renderPending(), renderAudit()]);
   if (spcState && !spcState.in_control) $("line-summary").textContent += " · outer diameter out of control";
+  renderKpis();
   $("trace-form").addEventListener("submit", (e) => { e.preventDefault(); renderTrace($("trace-q").value); });
   document.body.dataset.ready = "true";
   setInterval(async () => {
     await Promise.all([renderPending(), renderAudit(), renderLine(), renderQueue()]);
     if (spcState && !spcState.in_control && !$("line-summary").textContent.includes("diameter")) $("line-summary").textContent += " · outer diameter out of control";
+    renderKpis();
   }, 4000);
 }
 boot();

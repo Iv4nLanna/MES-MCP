@@ -153,6 +153,7 @@ async function scrollTo(sel, offset = 80) {
   await page.evaluate(([s, o]) => { const el = document.querySelector(s); window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - o); }, [sel, offset]);
   await page.waitForTimeout(150);
 }
+const openTab = async (name) => { await page.evaluate((n) => showTab(n), name); await page.waitForSelector(`#tab-${name}:not([hidden])`); await page.waitForTimeout(350); };
 const center = async (sel) => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
 async function moveCursor(to) {
   await page.evaluate(({ x, y }) => { const c = document.getElementById("dx-cursor"); c.style.display = "block"; c.style.transform = `translate(${x - 3}px,${y - 2}px)`; }, to);
@@ -164,7 +165,7 @@ async function clickFx(to) {
 }
 
 // ---------- the story ----------
-await page.goto(BASE, { waitUntil: "networkidle" });
+await page.goto(BASE + "/#line", { waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]");
 await installOverlay();
 
@@ -179,14 +180,15 @@ if (!lotLine) throw new Error("Run `docker compose run --rm agent --detect-only 
 const lot = lotLine.match(/target (\S+)\)/)[1];
 
 // 1. The line
-await scrollTo("section.hero", 74);
+await scrollTo(".kpis", 76);
 await step(1, "The line, live from the MES", "Fictional tube mill · seed 42 · plant clock 2026-01-15 10:00 UTC", ["machine"],
   cap("What the shop floor reports (PLC events over MQTT):", [`WELD-01 ${weld.state}, ${weld.minutes_in_state} min, stop #${weld.open_downtime.event_id}: ${weld.open_downtime.reason_description}`]));
-await point(".station.stopped .alert", "Welder stopped, nobody recorded why", null, { x: 420, y: 520 }, 4);
+await point(".station.action .alert", "Welder stopped, nobody recorded why", null, { x: 120, y: 560 }, 4);
 await frame(3.4);
 await clearNotes();
 
 // 2. Alarm fires
+await openTab("quality");
 await scrollTo("#quality-h", 84);
 const pts = await page.$$eval("#spc circle.sp", (cs) => cs.filter((c) => c.getAttribute("r") === "5.5").map((c) => { const b = c.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }));
 const last = beyond.at(-1);
@@ -216,7 +218,8 @@ const reason = `Outer diameter beyond the upper control limit at ${beyond.map((v
 const proposal = (await mcp("propose_lot_hold", { lot_code: lot, reason })).body;
 const changeId = proposal.change_id;
 const blocked = await mcp("apply_change", { change_id: changeId });
-await page.waitForSelector(`.change[data-id="${changeId}"]`, { timeout: 10000 });
+await page.waitForSelector(`.change[data-id="${changeId}"]`, { state: "attached", timeout: 10000 });
+await openTab("approvals");
 await scrollTo("#approvals", 78);
 await step(4, "It can only propose", "The change waits for a person; applying it now is refused by the server", ["ai"],
   cap("MCP calls (real results):", [
@@ -254,12 +257,14 @@ const applied = (await mcp("apply_change", { change_id: changeId })).body;
 await page.reload({ waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]");
 await installOverlay();
+await openTab("approvals");
 await scrollTo("#audit-h", 78);
 await step(6, "Applied, and on the record", "One transaction: the change and its audit entry", ["mes"],
   cap("MCP call (real result):", [`apply_change(${changeId.slice(0, 8)}…) -> applied=${applied.applied}, audit entry #${applied.audit_entry_id}: who, approver, before -> after`]));
 await point("#audit li:first-child", "Who proposed, who approved, before → after", null, { x: 760, y: 140 }, 4);
 await frame(4.4);
 await clearNotes();
+await openTab("quality");
 await page.fill("#trace-q", "PO-0036");
 await page.locator("#trace-form button").click();
 await page.waitForSelector("#trace .node.held");
