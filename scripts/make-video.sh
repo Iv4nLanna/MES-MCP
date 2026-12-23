@@ -5,7 +5,7 @@ set -euo pipefail
 DIR=.demo-frames
 MP4=${MP4:-docs/media/demo.mp4}
 GIF=${GIF:-docs/images/demo.gif}
-GIF_WIDTH=${GIF_WIDTH:-880}
+GIF_WIDTH=${GIF_WIDTH:-800}
 GIF_FPS=${GIF_FPS:-10}
 mkdir -p "$(dirname "$MP4")" "$(dirname "$GIF")"
 python3 - "$DIR" > "$DIR/list.txt" <<'PY'

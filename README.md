@@ -8,7 +8,7 @@ On a shop floor the answers live in the MES, behind screens, reports and SQL. Th
 
 ![Narrated demo: what the project is, the plant, an SPC alarm, the AI agent investigating over MCP, its proposal refused until a supervisor approves, the change applied and audited, and the takeaways](docs/images/demo.gif)
 
-<sub>93-second narrated demo, recorded in real time with Playwright from a fresh `docker compose up`. **[Watch it in full quality (MP4, 3 MB)](docs/media/demo.mp4).** The alarm line is the real output of the agent's detector; the MCP calls are sent by the recording script with the alarm agent's client name (labelled on screen), and every result shown is a real output of the running stack.</sub>
+<sub>37-second narrated demo, recorded in real time with Playwright from a fresh `docker compose up`. **[Watch it in full quality (MP4, 3 MB)](docs/media/demo.mp4).** The recording script places every arrow from the target element's real position and fails if one misses. The alarm line is the real output of the agent's detector; the MCP calls are sent by the recording script with the alarm agent's client name (labelled on screen), and every result shown is a real output of the running stack.</sub>
 
 | | |
 |---|---|
