@@ -13,6 +13,7 @@
       <span class="name">Tube Mill</span>
       <span class="tag">simulated · seed <span id="seed">-</span></span>
     </div>
+    <nav class="nav" aria-label="Sections"><a href="#line-h">Line</a><a href="#perf-h">Performance</a><a href="#quality-h">Quality</a><a href="#shift-h">Shift</a><a href="#queue-h">Orders</a><a href="#audit-h">Audit</a></nav>
     <div class="clock"><span class="dot live" aria-hidden="true"></span><span id="clock">-</span><span class="sep">·</span><span id="shift">-</span></div>
   </header>
 
@@ -26,22 +27,57 @@
       <div id="current-order" class="current"></div>
     </section>
 
+    <section class="panel" aria-labelledby="gantt-h">
+      <div class="section-head"><h2 id="gantt-h">Last 24 hours</h2><span class="muted">what each machine did, by order and stop</span></div>
+      <div id="gantt" class="chart"></div>
+      <div id="gantt-legend" class="legend"></div>
+    </section>
+
     <section aria-labelledby="perf-h">
       <div class="section-head"><h2 id="perf-h">Yesterday</h2><span class="muted" id="perf-day"></span></div>
       <div id="machines" class="tiles"></div>
     </section>
 
     <div class="cols">
+      <section class="panel" aria-labelledby="loss-h">
+        <div class="section-head"><h2 id="loss-h">OEE losses</h2><span class="muted">minutes of planned time, yesterday</span></div>
+        <div id="loss-filter" class="seg" role="group" aria-label="Machine"></div>
+        <div id="losses" class="chart"></div>
+      </section>
       <section class="panel" aria-labelledby="pareto-h">
         <div class="section-head"><h2 id="pareto-h">Where the time went</h2><span class="muted">unplanned stops, yesterday</span></div>
         <div id="pareto-filter" class="seg" role="group" aria-label="Machine filter"></div>
         <div id="pareto" class="chart"></div>
       </section>
-      <section class="panel" aria-labelledby="heat-h">
-        <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, darker is better</span></div>
-        <div id="heat" class="chart"></div>
+    </div>
+
+    <section class="panel" aria-labelledby="heat-h">
+      <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, darker is better</span></div>
+      <div id="heat" class="chart"></div>
+    </section>
+
+    <div class="cols" id="quality">
+      <section class="panel" aria-labelledby="quality-h">
+        <div class="section-head"><h2 id="quality-h">Outer diameter, SPC</h2><span class="muted">deviation from nominal at CUT-01, last 24 h</span><span id="spc-badge" class="badge"></span></div>
+        <div id="spc" class="chart"></div>
+        <div id="spc-stats" class="stats4"></div>
+        <div id="spc-notes" class="small muted"></div>
+      </section>
+      <section class="panel" aria-labelledby="trace-h">
+        <div class="section-head"><h2 id="trace-h">Genealogy</h2><span class="muted">coil → order → lot</span></div>
+        <form id="trace-form" class="trace-form" autocomplete="off">
+          <input id="trace-q" aria-label="Order, coil or lot" placeholder="PO-0035, C-0310 or PO-0035-20260114-C">
+          <button class="btn ghost" type="submit">Trace</button>
+        </form>
+        <div id="trace"></div>
       </section>
     </div>
+
+    <section class="panel" aria-labelledby="shift-h">
+      <div class="section-head"><h2 id="shift-h">Shift handover</h2><span class="muted" id="shift-period"></span></div>
+      <div id="shift-filter" class="seg" role="group" aria-label="Shift"></div>
+      <div id="shift-report"></div>
+    </section>
 
     <div class="cols">
       <section class="panel" aria-labelledby="queue-h">

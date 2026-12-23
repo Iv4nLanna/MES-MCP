@@ -159,7 +159,7 @@ async function renderPareto() {
 async function renderHeat() {
   const y = clock.yesterday;
   const r = await get(`/api/oee?from=${enc(y.from)}&to=${enc(y.to)}&granularity=hour`);
-  const W = 560, L = 64, T = 16, cw = (W - L) / 24, ch = 44, gap = 8;
+  const W = $("heat").clientWidth < 700 ? 640 : 1200, L = 92, T = 18, cw = (W - L) / 24, ch = 30, gap = 8;
   const steps = ["var(--seq-0)", "var(--seq-1)", "var(--seq-2)", "var(--seq-3)", "var(--seq-4)"];
   const color = (v) => (v == null ? "var(--grid)" : steps[Math.max(0, Math.min(4, Math.floor((v - 0.4) / 0.12)))]);
   let g = "";
@@ -178,6 +178,177 @@ async function renderHeat() {
     el.addEventListener("mousemove", (e) => showTip(e, `<b>${LABEL[m.machine_code]} · ${esc(b.label.slice(11))}</b><br>OEE ${pct(b.oee.oee)} · A ${pct(b.oee.availability, 0)} · P ${pct(b.oee.performance, 0)} · Q ${pct(b.oee.quality, 0)}<br>${b.oee.unplanned_downtime_minutes} min stopped · ${b.oee.scrap_qty} scrap`));
     el.addEventListener("mouseleave", hideTip);
   });
+}
+
+
+// ---------- 24 h Gantt ----------
+async function renderGantt() {
+  const to = clock.now, from = isoZ(Date.parse(to) - 24 * 3600e3);
+  const r = await get(`/api/timeline?from=${enc(from)}&to=${enc(to)}`);
+  const W = 1200, L = 92, R = 8, T = 22, rowH = 34, gap = 12, f0 = Date.parse(from), f1 = Date.parse(to);
+  const x = (iso) => L + ((Date.parse(iso) - f0) / (f1 - f0)) * (W - L - R);
+  let g = "";
+  for (let h = 0; h <= 24; h += 2) {
+    const ms = f0 + h * 3600e3, xx = L + (h / 24) * (W - L - R);
+    g += `<text x="${xx}" y="12" text-anchor="middle">${new Date(ms).toISOString().slice(11, 16)}</text><line x1="${xx}" x2="${xx}" y1="16" y2="${T + 3 * (rowH + gap) - gap}" stroke="var(--grid)"/>`;
+  }
+  const orderIdx = new Map(); let k = 0;
+  const segs = [];
+  ORDER.forEach((code, row) => {
+    const m = r.machines.find((mm) => mm.machine_code === code);
+    const y = T + row * (rowH + gap);
+    g += `<text class="lbl" x="${L - 10}" y="${y + rowH / 2 + 4}" text-anchor="end">${LABEL[code]}</text>`;
+    m.segments.forEach((s) => {
+      const x0 = x(s.start), w = Math.max(1, x(s.end) - x0), i = segs.push({ code, s }) - 1;
+      if (s.kind === "RUN") {
+        if (!orderIdx.has(s.order_code)) orderIdx.set(s.order_code, k++);
+        const alt = orderIdx.get(s.order_code) % 2 === 1;
+        g += `<rect class="gs" data-i="${i}" x="${x0}" y="${y}" width="${w}" height="${rowH}" fill="${alt ? `color-mix(in srgb, ${COLOR[code]} 55%, var(--surface))` : COLOR[code]}"/>`;
+        if (w > 64) g += `<text x="${x0 + 6}" y="${y + rowH / 2 + 4}" style="fill:#fff;font-size:11px;pointer-events:none">${esc(s.order_code)}</text>`;
+      } else {
+        const fill = s.category === "PLANNED" ? "var(--ink-3)" : s.reason_code ? "var(--bad)" : "var(--warn)";
+        g += `<rect class="gs" data-i="${i}" x="${x0}" y="${y - 3}" width="${w}" height="${rowH + 6}" rx="2" fill="${fill}"/>`;
+      }
+    });
+  });
+  const nowX = x(to);
+  g += `<line x1="${nowX}" x2="${nowX}" y1="16" y2="${T + 3 * (rowH + gap) - gap + 4}" stroke="var(--ink)" stroke-width="1.5"/>`;
+  $("gantt").innerHTML = `<svg viewBox="0 0 ${W} ${T + 3 * (rowH + gap)}" role="img" aria-label="Machine timeline, last 24 hours">${g}</svg>`;
+  $("gantt-legend").innerHTML = `<span class="sq" style="background:var(--s-form)"></span>running (shade changes with the order)<span class="sq" style="background:var(--bad)"></span>stop with reason<span class="sq" style="background:var(--warn)"></span>stop without reason<span class="sq" style="background:var(--ink-3)"></span>planned maintenance`;
+  $("gantt").querySelectorAll(".gs").forEach((el) => {
+    const { code, s } = segs[+el.dataset.i];
+    el.addEventListener("mousemove", (e) => showTip(e, s.kind === "RUN"
+      ? `<b>${LABEL[code]}</b> running ${esc(s.order_code)}<br>${t(s.start).slice(11)}–${t(s.end).slice(11)} UTC · ${Math.round(s.minutes)} min`
+      : `<b>${LABEL[code]}</b> stopped · stop #${s.event_id}<br>${esc(s.reason_code ?? "reason not recorded")}<br>${t(s.start).slice(11)}–${t(s.end).slice(11)} UTC · ${Math.round(s.minutes)} min`));
+    el.addEventListener("mouseleave", hideTip);
+  });
+}
+
+// ---------- OEE loss waterfall ----------
+let lossMachine = "WELD-01", lossData;
+async function renderLosses() {
+  const y = clock.yesterday;
+  lossData ??= await get(`/api/oee?from=${enc(y.from)}&to=${enc(y.to)}`);
+  const m = lossData.machines.find((mm) => mm.machine_code === lossMachine), l = m.total.losses;
+  const P = l.planned_production_minutes;
+  const bars = [
+    { name: "Planned time", from: 0, to: P, fill: "var(--ink-3)", v: P },
+    { name: "Stops", from: P - l.availability_loss_minutes, to: P, fill: "var(--bad)", v: -l.availability_loss_minutes, tag: "availability" },
+    { name: "Slow running", from: P - l.availability_loss_minutes - l.performance_loss_minutes, to: P - l.availability_loss_minutes, fill: "var(--warn)", v: -l.performance_loss_minutes, tag: "performance" },
+    { name: "Scrap", from: l.fully_productive_minutes, to: l.fully_productive_minutes + l.quality_loss_minutes, fill: "color-mix(in srgb, var(--bad) 60%, var(--warn))", v: -l.quality_loss_minutes, tag: "quality" },
+    { name: "Productive", from: 0, to: l.fully_productive_minutes, fill: COLOR[lossMachine], v: l.fully_productive_minutes, tag: `OEE ${pct(m.total.oee)}` },
+  ];
+  const W = 560, H = 230, B = 40, T = 22, bw = 64, gapW = (W - bars.length * bw) / (bars.length + 1);
+  const yv = (v) => T + (1 - v / P) * (H - T - B);
+  let g = `<line x1="0" x2="${W}" y1="${yv(0)}" y2="${yv(0)}" stroke="var(--grid)"/>`;
+  bars.forEach((b, i) => {
+    const x0 = gapW + i * (bw + gapW), top = yv(b.to), h = Math.max(2, yv(b.from) - yv(b.to));
+    g += `<rect x="${x0}" y="${top}" width="${bw}" height="${h}" rx="4" fill="${b.fill}"/>`;
+    g += `<text class="lbl" x="${x0 + bw / 2}" y="${top - 6}" text-anchor="middle">${b.v < 0 ? "−" : ""}${Math.abs(b.v).toFixed(0)} min</text>`;
+    g += `<text x="${x0 + bw / 2}" y="${H - B + 16}" text-anchor="middle">${b.name}</text>`;
+    if (b.tag) g += `<text x="${x0 + bw / 2}" y="${H - B + 30}" text-anchor="middle" style="font-size:10px">${b.tag}</text>`;
+    if (i < bars.length - 1) { const nx = gapW + (i + 1) * (bw + gapW); const ly = i === 0 ? yv(P) : yv(b.from); g += `<line x1="${x0 + bw}" x2="${nx}" y1="${ly}" y2="${ly}" stroke="var(--ink-3)" stroke-dasharray="2 3"/>`; }
+  });
+  $("losses").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="OEE loss waterfall for ${lossMachine}">${g}</svg>`;
+  $("loss-filter").innerHTML = ORDER.map((c) => `<button type="button" data-v="${c}" aria-pressed="${c === lossMachine}">${LABEL[c]}</button>`).join("");
+  $("loss-filter").querySelectorAll("button").forEach((btn) => btn.addEventListener("click", () => { lossMachine = btn.dataset.v; renderLosses(); }));
+}
+
+// ---------- SPC chart ----------
+let spcState;
+async function renderSpc() {
+  const to = clock.now, from = isoZ(Date.parse(to) - 24 * 3600e3);
+  const r = await get(`/api/spc?from=${enc(from)}&to=${enc(to)}`);
+  spcState = r;
+  const W = 560, H = 230, L = 44, R = 46, T = 12, B = 24, f0 = Date.parse(from), f1 = Date.parse(to);
+  const lim = Math.max(r.usl_mm, ...r.points.map((p) => Math.abs(p.deviation_mm))) * 1.15;
+  const x = (iso) => L + ((Date.parse(iso) - f0) / (f1 - f0)) * (W - L - R);
+  const y = (v) => T + (1 - (v + lim) / (2 * lim)) * (H - T - B);
+  const hl = (v, stroke, dash, label) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${stroke}" stroke-dasharray="${dash}"/><text x="${W - R + 4}" y="${y(v) + 4}" style="font-size:10px">${label}</text>`;
+  const bad = new Set(r.violations.filter((v) => v.rule === "BEYOND_3_SIGMA").map((v) => v.at));
+  let g = hl(r.usl_mm, "var(--bad)", "1 3", "USL") + hl(r.lsl_mm, "var(--bad)", "1 3", "LSL") + hl(r.ucl_mm, "var(--ink-2)", "5 4", "UCL") + hl(r.lcl_mm, "var(--ink-2)", "5 4", "LCL") + hl(r.mean_deviation_mm, "var(--grid)", "", "x̄");
+  [-0.1, 0, 0.1].forEach((v) => (g += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v > 0 ? "+" : ""}${v.toFixed(2)}</text>`));
+  for (let h = 0; h <= 24; h += 6) g += `<text x="${L + (h / 24) * (W - L - R)}" y="${H - 6}" text-anchor="middle">${new Date(f0 + h * 3600e3).toISOString().slice(11, 16)}</text>`;
+  g += `<polyline fill="none" stroke="var(--s-cut)" stroke-width="1.5" points="${r.points.map((p) => `${x(p.at)},${y(p.deviation_mm)}`).join(" ")}"/>`;
+  r.points.forEach((p, i) => {
+    g += bad.has(p.at)
+      ? `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="5.5" fill="var(--bad)" stroke="var(--surface)" stroke-width="2"/>`
+      : `<circle class="sp" data-i="${i}" cx="${x(p.at)}" cy="${y(p.deviation_mm)}" r="3" fill="var(--s-cut)"/>`;
+  });
+  $("spc").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Outer diameter control chart">${g}</svg>`;
+  $("spc").querySelectorAll(".sp").forEach((el) => {
+    const p = r.points[+el.dataset.i];
+    el.addEventListener("mousemove", (e) => showTip(e, `<b>${t(p.at).slice(11)} UTC</b> · ${esc(p.order_code)}<br>Ø ${p.value_mm} mm (nominal ${p.nominal_mm})<br>deviation ${p.deviation_mm > 0 ? "+" : ""}${p.deviation_mm} mm`));
+    el.addEventListener("mouseleave", hideTip);
+  });
+  const badge = $("spc-badge");
+  badge.className = "badge " + (r.in_control ? "ok" : "alarm");
+  badge.textContent = (r.in_control ? "In control" : `Out of control · ${r.violations.length} alarm${r.violations.length > 1 ? "s" : ""}`) + ` · Cpk ${r.cpk ?? "–"}`;
+  const last = r.violations.at(-1);
+  const stat = (k, v, cls = "") => `<div class="kv ${cls}"><span>${k}</span><b>${v}</b></div>`;
+  $("spc-stats").innerHTML = stat("Samples", r.samples) + stat("σ", `${r.sigma_mm} mm`) + stat("Cpk", r.cpk ?? "–", r.cpk != null && r.cpk < 1.33 ? "warn" : "") + stat("Out of spec", r.out_of_spec, r.out_of_spec ? "warn" : "");
+  $("spc-notes").innerHTML = last
+    ? `<span class="dot bad"></span>Latest alarm ${t(last.at).slice(11)} UTC: ${esc(last.description.toLowerCase())}, ${last.deviation_mm > 0 ? "+" : ""}${last.deviation_mm} mm. Spec is ±${r.usl_mm} mm, so the tubes are still good, but the process is drifting.`
+    : `<span class="dot ok"></span>No alarms. Spec is ±${r.usl_mm} mm.`;
+}
+
+// ---------- genealogy ----------
+async function renderTrace(q) {
+  q = (q || "").trim().toUpperCase();
+  $("trace-q").value = q;
+  const key = /^C-\d+$/.test(q) ? "coil_id" : /^PO-\d{4}-\d{8}-[ABC]$/.test(q) ? "lot_code" : "order_code";
+  const res = await fetch(`/api/trace?${key}=${enc(q)}`);
+  const r = await res.json();
+  if (!res.ok) { $("trace").innerHTML = `<p class="err">${esc(r.error_code)}: ${esc(r.message)}${r.hint ? " " + esc(r.hint) : ""}</p>`; return; }
+  const coilNode = (c, extra = "", focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(c.coil_id)}"><div class="top"><b>${esc(c.coil_id)}</b><span class="sub">${extra}</span></div><div class="sub">heat ${esc(c.heat_number)} · ${esc(c.supplier)}</div></button>`;
+  const lotNode = (l, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(l.lot_code)}"><b>${esc(l.lot_code)}</b><div class="sub">${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</div></button>`;
+  const orderNode = (o, sub, focus = false) => `<button type="button" class="node ${focus ? "focus" : ""}" data-q="${esc(o)}"><b>${esc(o)}</b><div class="sub">${esc(sub ?? "")}</div></button>`;
+  const cap = (arr, n, fn) => arr.slice(0, n).map(fn).join("") + (arr.length > n ? `<div class="more">+ ${arr.length - n} more</div>` : "");
+  let coils, orders, lots;
+  if (key === "order_code") {
+    coils = cap(r.coils, 4, (c) => coilNode(c.coil, `${Math.round(c.meters_used).toLocaleString("en-US")} m`));
+    orders = orderNode(r.order_code, `${r.product} · ${r.status} · ${r.heats.length} heats`, true);
+    lots = cap(r.lots, 5, (l) => lotNode(l));
+  } else if (key === "coil_id") {
+    coils = coilNode(r.coil, `${Math.round(r.meters_used).toLocaleString("en-US")} / ${r.coil.length_m} m`, true) +
+      (r.other_coils_same_heat.length ? `<div class="more">same heat: ${r.other_coils_same_heat.map(esc).join(", ")}</div>` : "");
+    orders = r.used_in.map((u) => orderNode(u.order_code, `${Math.round(u.meters_used).toLocaleString("en-US")} m · ${t(u.start).slice(5)}`)).join("");
+    lots = cap(r.affected_lots, 5, (l) => lotNode(l));
+  } else {
+    coils = cap(r.coils, 4, (c) => coilNode(c.coil, `${Math.round(c.meters_used_by_order).toLocaleString("en-US")} m`));
+    orders = orderNode(r.order_code, "");
+    lots = lotNode(r, true) + `<div class="more">Ø samples ${r.od_measurements.samples} · max |dev| ${r.od_measurements.max_abs_deviation_mm ?? "–"} mm · ${r.od_measurements.out_of_spec} out of spec</div>`;
+  }
+  $("trace").innerHTML = `<div class="flow3"><div><div class="col-title">Coils</div>${coils}</div><div class="arrow">→</div><div><div class="col-title">Order</div>${orders}</div><div class="arrow">→</div><div><div class="col-title">Tube lots</div>${lots}</div></div>`;
+  $("trace").querySelectorAll("button.node").forEach((b) => b.addEventListener("click", () => renderTrace(b.dataset.q)));
+}
+
+// ---------- shift handover ----------
+let shiftSel;
+async function renderShift() {
+  const nowStart = Date.parse(clock.now) - ((new Date(clock.now).getUTCHours() + 2) % 8) * 3600e3 - new Date(clock.now).getUTCMinutes() * 60e3;
+  const opts = [0, 1, 2, 3].map((i) => {
+    const st = new Date(nowStart - i * 8 * 3600e3), h = st.getUTCHours();
+    return { date: st.toISOString().slice(0, 10), shift: h === 6 ? "A" : h === 14 ? "B" : "C", label: `${st.toISOString().slice(5, 10)} ${h === 6 ? "A" : h === 14 ? "B" : "C"}${i === 0 ? " (now)" : ""}` };
+  });
+  shiftSel ??= opts[1];
+  const r = await get(`/api/shift-report?date=${shiftSel.date}&shift=${shiftSel.shift}`);
+  $("shift-period").textContent = `shift ${r.shift}: ${t(r.period.from).slice(5)}–${t(r.period.to).slice(11)} UTC${r.in_progress ? " · in progress" : ""}`;
+  $("shift-filter").innerHTML = opts.map((o, i) => `<button type="button" data-i="${i}" aria-pressed="${o.date === shiftSel.date && o.shift === shiftSel.shift}">${o.label}</button>`).join("");
+  $("shift-filter").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { shiftSel = opts[+b.dataset.i]; renderShift(); }));
+  const cards = ORDER.map((code) => {
+    const m = r.machines.find((x) => x.machine_code === code), top = m.top_causes[0];
+    return `<div class="sr" style="--mc:${COLOR[code]}"><div class="head"><span class="sw"></span>${LABEL[code]}</div>
+      <div class="oee">${pct(m.oee.oee)}</div>
+      <ul><li><b>${m.stops}</b> stops · <b>${m.oee.unplanned_downtime_minutes}</b> min unplanned</li>
+      <li>${m.unclassified_stops ? `<b style="color:var(--warn)">${m.unclassified_stops}</b> without a reason` : "all stops classified"}</li>
+      <li>top cause: <b>${top ? `${esc(top.reason_code)}</b> (${top.minutes} min)` : "none</b>"}</li>
+      <li><b>${m.oee.good_qty.toLocaleString("en-US")}</b> good · <b>${m.oee.scrap_qty}</b> scrap</li></ul></div>`;
+  }).join("");
+  const q = r.quality.violations;
+  $("shift-report").innerHTML = `<div class="shift-grid">${cards}<div class="sr"><div class="head">Lots and quality</div>
+    <ul>${r.lots.map((l) => `<li><b>${esc(l.lot_code)}</b> · ${l.good_qty.toLocaleString("en-US")} good · ${l.scrap_qty} scrap</li>`).join("") || "<li>no lots</li>"}</ul>
+    <ul><li>${q.length ? `<b style="color:var(--bad-ink)">${q.length} SPC alarm${q.length > 1 ? "s" : ""}</b> on Ø: ${esc(q.at(-1).description.toLowerCase())}` : "Ø in control during the shift"}</li></ul></div></div>`;
 }
 
 // ---------- queue ----------
@@ -255,8 +426,14 @@ async function boot() {
   $("shift").textContent = `Shift ${clock.current_shift}`;
   $("seed").textContent = clock.seed;
   $("appr-key").value = sessionStorage.getItem("approverKey") || "";
-  await Promise.all([renderLine(), renderTiles(), renderPareto(), renderHeat(), renderQueue(), renderPending(), renderAudit()]);
+  const current = (await get("/api/orders?status=in_progress&limit=1")).orders[0];
+  await Promise.all([renderLine(), renderGantt(), renderTiles(), renderLosses(), renderPareto(), renderHeat(), renderSpc(), renderTrace(current?.order_code ?? "PO-0001"), renderShift(), renderQueue(), renderPending(), renderAudit()]);
+  if (spcState && !spcState.in_control) $("line-summary").textContent += " · outer diameter out of control";
+  $("trace-form").addEventListener("submit", (e) => { e.preventDefault(); renderTrace($("trace-q").value); });
   document.body.dataset.ready = "true";
-  setInterval(() => { renderPending(); renderAudit(); renderLine(); renderQueue(); }, 4000);
+  setInterval(async () => {
+    await Promise.all([renderPending(), renderAudit(), renderLine(), renderQueue()]);
+    if (spcState && !spcState.in_control && !$("line-summary").textContent.includes("diameter")) $("line-summary").textContent += " · outer diameter out of control";
+  }, 4000);
 }
 boot();

@@ -24,9 +24,30 @@ assert((await page.locator(".tile").count()) === 3, "three OEE tiles");
 assert(await page.locator("#machines polyline").count() === 3, "one 14-day sparkline per machine");
 assert(await page.locator("#heat rect.hc").count() === 72, "heatmap has 3 x 24 hourly cells");
 assert(await page.locator("#pareto text.lbl").first().textContent() === "IMPEDER_FAILURE", "top cause yesterday is IMPEDER_FAILURE");
+assert(await page.locator("#gantt rect.gs").count() > 20, "24 h Gantt draws run and stop segments");
+assert((await page.locator("#losses rect").count()) === 5, "OEE loss waterfall has five bars");
+assert((await page.locator("#spc-badge").getAttribute("class")).includes("alarm"), "SPC flags the diameter drift");
+assert(await page.locator("#spc circle.sp").count() >= 40, "SPC chart plots the 24 h samples");
+assert((await page.locator("#shift-report .sr").count()) >= 3, "shift handover shows one card per machine");
+assert(await page.locator("#trace button.node").count() >= 3, "genealogy shows coils, order and lots");
+const coil = await page.locator("#trace .col-title + button.node").first().getAttribute("data-q");
+await page.locator("#trace .col-title + button.node").first().click();
+await page.waitForFunction((c) => document.querySelector("#trace .node.focus")?.dataset.q === c, coil);
+assert(true, `clicking coil ${coil} traces it forward`);
+const errsBefore = errors.length;
+await page.fill("#trace-q", ""); await page.locator("#trace-form button").click();
+await page.waitForSelector("#trace .err");
+errors.splice(errsBefore); // the 400 above is the point of this step
+assert(true, "empty genealogy query shows the API's error");
+await page.locator("#trace-q").fill((await page.locator("#current-order").textContent()).match(/PO-\d{4}/)[0]);
+await page.locator("#trace-form button").click();
+await page.waitForSelector("#trace .node.focus");
 await page.screenshot({ path: `${OUT}/dashboard.png`, fullPage: true });
+await page.locator("section[aria-labelledby=line-h]").screenshot({ path: `${OUT}/line.png` });
+await page.locator("#quality").screenshot({ path: `${OUT}/quality.png` });
 
 // Hover the trend chart to prove the tooltip works.
+await page.locator("#machines .spark svg").first().scrollIntoViewIfNeeded();
 const box = await page.locator("#machines .spark svg").first().boundingBox();
 await page.mouse.move(box.x + box.width * 0.85, box.y + box.height * 0.5);
 assert(await page.locator("#tooltip").isVisible(), "sparkline tooltip appears on hover");
