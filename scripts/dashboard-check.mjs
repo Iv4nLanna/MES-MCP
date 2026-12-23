@@ -18,19 +18,18 @@ page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 
 await page.goto(BASE, { waitUntil: "networkidle" });
 await page.waitForSelector("body[data-ready=true]", { timeout: 15000 });
-assert((await page.locator(".machine").count()) === 3, "three machine cards");
-assert((await page.locator(".state.stopped").count()) >= 1, "at least one machine shows as stopped");
-assert((await page.locator(".kpi").count()) === 3, "three OEE tiles");
-assert(await page.locator("#trend polyline").count() === 3, "trend chart has one line per machine");
+assert((await page.locator(".station").count()) === 3, "three stations on the line view");
+assert((await page.locator(".station.stopped").count()) >= 1, "at least one station shows as stopped");
+assert((await page.locator(".tile").count()) === 3, "three OEE tiles");
+assert(await page.locator("#machines polyline").count() === 3, "one 14-day sparkline per machine");
 assert(await page.locator("#heat rect.hc").count() === 72, "heatmap has 3 x 24 hourly cells");
 assert(await page.locator("#pareto text.lbl").first().textContent() === "IMPEDER_FAILURE", "top cause yesterday is IMPEDER_FAILURE");
 await page.screenshot({ path: `${OUT}/dashboard.png`, fullPage: true });
 
 // Hover the trend chart to prove the tooltip works.
-const box = await page.locator("#trend svg").boundingBox();
+const box = await page.locator("#machines .spark svg").first().boundingBox();
 await page.mouse.move(box.x + box.width * 0.85, box.y + box.height * 0.5);
-assert(await page.locator("#tooltip").isVisible(), "trend tooltip appears on hover");
-await page.locator("#trend").screenshot({ path: `${OUT}/trend.png` });
+assert(await page.locator("#tooltip").isVisible(), "sparkline tooltip appears on hover");
 
 // An AI proposal (sent the way the MCP server sends it) must appear as a pending card...
 const status = await (await fetch(`${BASE}/api/machines?machine_code=WELD-01`)).json();

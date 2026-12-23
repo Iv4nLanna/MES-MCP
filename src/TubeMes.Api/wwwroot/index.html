@@ -3,78 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>MES-MCP · Demo Tube Mill</title>
+  <title>Tube Mill · MES</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
-  <header class="top">
+  <header class="bar">
     <div class="brand">
-      <span class="logo" aria-hidden="true">◧</span>
-      <div>
-        <h1>Demo Tube Mill <span class="muted">· MES</span></h1>
-        <p class="sub">Fictional plant. Every number on this page is simulated (seed <span id="seed">-</span>).</p>
-      </div>
+      <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>
+      <span class="name">Tube Mill</span>
+      <span class="tag">simulated · seed <span id="seed">-</span></span>
     </div>
-    <div class="clock" title="The plant clock is fixed so every answer is reproducible">
-      <span class="label">Plant clock (UTC)</span>
-      <span id="clock" class="value">-</span>
-      <span id="shift" class="chip">-</span>
-    </div>
+    <div class="clock"><span class="dot live" aria-hidden="true"></span><span id="clock">-</span><span class="sep">·</span><span id="shift">-</span></div>
   </header>
 
   <main>
-    <section aria-labelledby="line-h">
-      <h2 id="line-h">Line status</h2>
+    <section class="hero" aria-labelledby="line-h">
+      <div class="hero-head">
+        <h1 id="line-h">Production line</h1>
+        <p class="muted" id="line-summary">Loading…</p>
+      </div>
       <div id="line" class="line"></div>
+      <div id="current-order" class="current"></div>
     </section>
 
-    <section aria-labelledby="kpi-h">
-      <h2 id="kpi-h">OEE yesterday <span class="muted" id="kpi-day"></span></h2>
-      <div id="kpis" class="kpis"></div>
+    <section aria-labelledby="perf-h">
+      <div class="section-head"><h2 id="perf-h">Yesterday</h2><span class="muted" id="perf-day"></span></div>
+      <div id="machines" class="tiles"></div>
     </section>
 
-    <div class="grid2">
-      <section class="card" aria-labelledby="trend-h">
-        <h2 id="trend-h">Daily OEE, last 14 days</h2>
-        <div id="legend" class="legend"></div>
-        <div id="trend" class="chart"></div>
-        <details><summary>Table view</summary><div id="trend-table"></div></details>
-      </section>
-      <section class="card" aria-labelledby="pareto-h">
-        <h2 id="pareto-h">Top unplanned stop causes, yesterday</h2>
-        <div id="pareto-filter" class="filters" role="group" aria-label="Machine filter"></div>
+    <div class="cols">
+      <section class="panel" aria-labelledby="pareto-h">
+        <div class="section-head"><h2 id="pareto-h">Where the time went</h2><span class="muted">unplanned stops, yesterday</span></div>
+        <div id="pareto-filter" class="seg" role="group" aria-label="Machine filter"></div>
         <div id="pareto" class="chart"></div>
+      </section>
+      <section class="panel" aria-labelledby="heat-h">
+        <div class="section-head"><h2 id="heat-h">Hour by hour</h2><span class="muted">OEE yesterday, darker is better</span></div>
+        <div id="heat" class="chart"></div>
       </section>
     </div>
 
-    <section class="card" aria-labelledby="heat-h">
-      <h2 id="heat-h">Hourly OEE, yesterday <span class="muted">darker = higher OEE</span></h2>
-      <div id="heat" class="chart"></div>
-    </section>
-
-    <div class="grid2">
-      <section class="card" aria-labelledby="queue-h">
-        <h2 id="queue-h">Order queue</h2>
-        <div id="queue"></div>
+    <div class="cols">
+      <section class="panel" aria-labelledby="queue-h">
+        <div class="section-head"><h2 id="queue-h">Up next</h2><span class="muted">line sequence</span></div>
+        <ol id="queue" class="queue"></ol>
       </section>
-      <section class="card" id="approvals" aria-labelledby="appr-h">
-        <h2 id="appr-h">Changes waiting for a human <span id="pending-count" class="chip">0</span></h2>
-        <p class="muted small">The AI can only <em>propose</em> changes. They run after you approve here, with the approver key. The MCP server never has this key.</p>
+      <section class="panel" id="approvals" aria-labelledby="appr-h">
+        <div class="section-head"><h2 id="appr-h">Needs your approval</h2><span id="pending-count" class="count">0</span></div>
+        <p class="muted small">The AI can only propose changes. Nothing runs until a person approves it here with the approver key, which the AI never has.</p>
         <form id="approver" class="approver" autocomplete="off">
-          <label>Your name <input id="appr-name" value="supervisor" maxlength="60"></label>
-          <label>Approver key <input id="appr-key" type="password" placeholder="local-approver-key"></label>
+          <label>Name<input id="appr-name" value="supervisor" maxlength="60"></label>
+          <label>Approver key<input id="appr-key" type="password" placeholder="local-approver-key"></label>
         </form>
         <div id="pending"></div>
       </section>
     </div>
 
-    <section class="card" aria-labelledby="audit-h">
-      <h2 id="audit-h">Audit log <span class="muted">who, when, before → after</span></h2>
-      <div id="audit"></div>
+    <section class="panel" aria-labelledby="audit-h">
+      <div class="section-head"><h2 id="audit-h">Audit log</h2><span class="muted">every write: who, approver, before → after</span></div>
+      <ol id="audit" class="timeline"></ol>
     </section>
   </main>
 
-  <footer>MES-MCP · portfolio project · fictional data · <a href="/api/clock">API</a> · MCP endpoint on port 5100 at /mcp</footer>
+  <footer>MES-MCP · fictional plant · <a href="/api/clock">REST API</a> · MCP at <code>:5100/mcp</code></footer>
   <div id="tooltip" class="tooltip" role="status" hidden></div>
   <script src="app.js"></script>
 </body>
