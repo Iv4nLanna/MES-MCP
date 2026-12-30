@@ -115,7 +115,7 @@ main { max-width: 1320px; margin: 0 auto; padding: 20px 28px 10px; }
 @media (max-width: 980px) { .cols, .cols-appr { grid-template-columns: 1fr; } }
 
 /* hero: production line */
-.hero { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px 18px; box-shadow: var(--shadow); }
+.hero { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px 18px; box-shadow: var(--shadow); }
 .hero-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 #line-summary { margin: 0; font-size: 13px; }
 .line { display: grid; grid-template-columns: 64px 1fr 56px 1fr 56px 1fr 64px; align-items: stretch; }
@@ -430,3 +430,41 @@ button.node:hover { border-color: var(--line-2); background: var(--surface-3); }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .draw { stroke-dashoffset: 0 !important; }
 }
+
+/* ---------- the living plant ----------
+   Same rule as the rest of the page: the drawing is steel grey, and only lamps, the gauge and tags take a status colour. */
+:root { --p-wall: #1c222a; --p-wall2: #12161b; --p-floor: #0d1013; --p-body: #46586c; --p-shade: #303e4e; --p-edge: #6d849c; --p-steel: #c3ccd6; --p-steel2: #7f8c9a; --p-steel3: #eef2f6; --p-ink: #07090b; --p-lamp: #dfeaff; --p-win: #26303b; --p-vest: #e07b2c; }
+:root[data-theme="light"] { --p-wall: #dde4eb; --p-wall2: #eef2f6; --p-floor: #c3ccd5; --p-body: #6d8399; --p-shade: #52677c; --p-edge: #93a8bc; --p-steel: #d5dce3; --p-steel2: #8f9cab; --p-ink: #20272f; --p-lamp: #fff; --p-win: #fbfdff; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { --p-wall: #dde4eb; --p-wall2: #eef2f6; --p-floor: #c3ccd5; --p-body: #6d8399; --p-shade: #52677c; --p-edge: #93a8bc; --p-steel: #d5dce3; --p-steel2: #8f9cab; --p-ink: #20272f; --p-lamp: #fff; --p-win: #fbfdff; } }
+.plant { margin: 0 -22px; overflow-x: auto; background: var(--p-wall); border-block: 1px solid var(--line); }
+.plant svg { display: block; width: 100%; min-width: 860px; height: auto; }
+.plant .pb { fill: var(--p-body); } .plant .ps { fill: var(--p-shade); } .plant .pe { fill: var(--p-edge); } .plant .pk { fill: var(--p-ink); }
+.plant .pl { fill: var(--p-steel3); } .plant .pc { fill: var(--p-steel); } .plant .pd { fill: var(--p-steel2); } .plant .paper { fill: #f4f6f8; }
+.plant .ln { stroke: var(--p-steel2); stroke-width: 4; fill: none; } .plant .rings { fill: none; stroke: var(--p-steel2); stroke-width: 3; } .plant .hub { stroke: var(--p-edge); stroke-width: 8; }
+.plant .floor { fill: var(--p-floor); } .plant .edge { stroke: var(--line-2); stroke-width: 2; } .plant .shadow { fill: #000; opacity: .28; }
+.plant .win { fill: var(--p-win); } .plant .mull { stroke: var(--p-wall2); stroke-width: 4; } .plant .wire { stroke: var(--p-ink); stroke-width: 3; } .plant .cable { stroke: var(--p-ink); stroke-width: 9; }
+.plant .copper { fill: none; stroke: #b8683a; stroke-width: 6; } .plant .teeth { stroke: var(--p-steel2); stroke-width: 7; stroke-dasharray: 9 6; }
+.plant .flow { fill: none; stroke: #fff; stroke-width: 3; stroke-dasharray: 26 34; opacity: .75; animation: pflow 1s linear infinite; }
+.plant .spin { transform-box: fill-box; transform-origin: center; animation: pspin 8s linear infinite; } .plant .spin.fast { animation-duration: 2.2s; } .plant .spin.blade { animation-duration: .7s; }
+.plant .chop { animation: pchop 3s ease-in-out infinite; } .plant .ride { animation: pride 3s linear infinite; }
+.plant .arc { opacity: 0; transition: opacity .2s; } .plant .on .arc { opacity: 1; } .plant .arc path { stroke: #ffd9a0; stroke-width: 3.5; stroke-linecap: round; animation: pspark .32s steps(2) infinite; }
+.plant [data-m]:not(.on) :is(.spin, .chop, .ride, .flow) { animation-play-state: paused; } .plant [data-m]:not(.on) .flow { opacity: 0; }
+@keyframes pspin { to { transform: rotate(360deg); } } @keyframes pflow { to { stroke-dashoffset: -60; } } @keyframes pride { to { transform: translateX(112px); } }
+@keyframes pchop { 0%, 68%, 100% { transform: none; } 84% { transform: translateY(24px); } } @keyframes pspark { 50% { opacity: .25; } }
+.andon rect { opacity: .22; } .andon .r { fill: var(--bad); } .andon .a { fill: var(--warn); } .andon .g { fill: var(--good); }
+.andon[data-s=run] .g { opacity: 1; } .andon[data-s=stop] .r { opacity: 1; filter: drop-shadow(0 0 7px var(--bad)); } .andon[data-s=ask] .a { opacity: 1; animation: breathe 1.2s ease-in-out infinite; filter: drop-shadow(0 0 7px var(--warn)); }
+.plant text { text-anchor: middle; font-weight: 600; } .plant .cap text { fill: var(--ink); font-size: 16px; } .plant .sub text { fill: var(--ink-2); font-size: 14px; font-weight: 500; }
+.plant .sub .stop { fill: var(--bad-ink); } .plant .sub .ask { fill: var(--warn-ink); } .plant .tag text { font-size: 17px; font-weight: 700; }
+.plant .face { fill: var(--surface); } .plant .z0 { stroke: var(--grid); } .plant .z1 { stroke: var(--warn); } .plant .z2 { stroke: var(--bad); }
+#p-ring { fill: none; stroke: transparent; stroke-width: 6; } #p-gauge.over #p-ring { stroke: var(--bad); animation: breathe 1.4s ease-in-out infinite; }
+#p-needle { transform-origin: 972px 138px; fill: var(--ink); } .plant .hubk { fill: var(--ink); } .plant .od { fill: var(--ink); font-size: 19px; font-weight: 750; font-variant-numeric: tabular-nums; } .plant .odu { fill: var(--ink-2); font-size: 11px; }
+.plant .tb { opacity: 0; transform: translateY(-14px); transition: opacity .25s, transform .25s; } .plant .tb.in { opacity: 1; transform: none; }
+.plant .hole { fill: var(--p-ink); stroke: var(--p-steel); stroke-width: 5; } .plant .rim { fill: none; stroke: var(--p-steel2); stroke-width: 1.5; }
+.plant .tag { opacity: 0; transition: opacity .4s; } .plant .tag.show { opacity: 1; }
+#p-person { opacity: .55; transition: opacity .4s; } #p-person.called { opacity: 1; }
+#p-eye { opacity: 0; transition: opacity .4s, transform .8s cubic-bezier(.4,0,.2,1); } #p-eye.show { opacity: 1; } #p-iris { transition: transform .5s; } #p-beam { fill: #8fb2ff; opacity: .28; } #p-eye text { fill: var(--ink); font-size: 16px; font-weight: 750; }
+.plant-bar { display: flex; align-items: center; gap: 12px; margin: 12px 0 18px; flex-wrap: wrap; font-size: 13px; }
+.plant-bar input { flex: 1 1 160px; accent-color: var(--ink-2); min-width: 0; }
+.plant-clock { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 78px; } .plant-note { flex: 0 1 300px; color: var(--ink-2); } .plant-note.warn { color: var(--warn-ink); } .plant-note.ai { color: var(--focus); font-weight: 600; }
+@media (max-width: 700px) { .plant { margin: 0 -16px; } .plant-note { flex-basis: 100%; } }
+.plant-note.bad { color: var(--bad-ink); font-weight: 600; } #p-eye.refused #p-iris circle:first-child { fill: var(--bad); } #p-eye.refused #p-beam { fill: var(--bad); }

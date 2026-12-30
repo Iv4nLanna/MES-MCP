@@ -23,6 +23,7 @@ builder.Services.Configure<JsonOptions>(o =>
 });
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<KeyGuard>();
+builder.Services.AddSingleton<AiActivity>();
 builder.Services.AddScoped<PlantClock>();
 builder.Services.AddScoped<Queries>();
 builder.Services.AddScoped<ChangeService>();
@@ -70,6 +71,10 @@ if (app.Configuration.GetValue<bool>("Mes:Demo:SeedOnStart"))
         app.Logger.LogInformation("Loaded the simulated history (seed {Seed}) on start", seedValue);
     }
 }
+
+// Remember which reads and proposals came from the AI, so the dashboard can show where it is looking.
+// Outside the error handler, so a refused call is seen with its real status.
+app.Use(async (ctx, next) => { await next(ctx); if (ctx.Request.Path.StartsWithSegments("/api")) app.Services.GetRequiredService<AiActivity>().Record(ctx); });
 
 // Every error leaves as the same JSON shape (see Errors.cs).
 app.Use(async (ctx, next) =>
@@ -120,6 +125,7 @@ api.MapGet("/changes/{id:guid}", async (Guid id, ChangeService s, CancellationTo
 api.MapGet("/procedures", () => Results.Ok(new { procedures = Procedures.List() }));
 api.MapGet("/procedures/search", async (string? q, int? top, Procedures p, CancellationToken ct) => Results.Ok(await p.SearchAsync(q, top, ct)));
 CopilotEndpoint.Map(api);
+api.MapGet("/activity", (long? after, AiActivity a) => Results.Ok(a.Since(after)));
 api.MapGet("/audit", async (int? limit, ChangeService s, CancellationToken ct) => Results.Ok(await s.AuditAsync(limit, ct)));
 
 // ---- step 1: propose (mcp key) ----

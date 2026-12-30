@@ -682,11 +682,13 @@ async function boot() {
   animateCounts();
   moveTabIndicator();
   $("trace-form").addEventListener("submit", (e) => { e.preventDefault(); renderTrace($("trace-q").value); });
+  await window.initPlant?.();
   document.body.dataset.ready = "true";
   setInterval(async () => {
     await Promise.all([renderPending(), renderAudit(), renderLine(), renderQueue()]);
     if (spcState && !spcState.in_control && !$("line-summary").textContent.includes("diameter")) $("line-summary").textContent += " · outer diameter out of control";
     renderKpis();
+    window.refreshPlant?.();
   }, 4000);
 }
 boot();

@@ -1,0 +1,170 @@
+// Records the showcase video (Portuguese captions, for people outside the field): the living plant, the AI looking around,
+// its proposal, a person's approval, the audit log, the assistant and the tour.
+// The dashboard runs inside a stage page (an iframe with a camera, a cursor and a caption bar), so nothing covers it.
+// Every number comes from the running stack. No model runs here: the MCP calls are sent by this script under the alarm
+// agent's client name, and the assistant answers by procedure search. Both are said on screen.
+//   node scripts/record-showcase.mjs   (fresh stack on BASE and MCP) → .showcase/frames.txt for ffmpeg
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const BASE = process.env.BASE ?? "http://localhost:8080", MCP = process.env.MCP ?? "http://localhost:5100/mcp";
+const KEY = process.env.MES_APPROVER_KEY ?? "local-approver-key", OUT = process.env.OUT ?? ".showcase";
+const LOT = "PO-0036-20260115-A", W = 1280, H = 720, BAR = 84, K = 1.5; // the page is laid out at 1280 and drawn at 1920x1080
+rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
+
+let rpc = 0;
+async function mcp(name, args = {}) {
+  const res = await fetch(MCP, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": name },
+    body: JSON.stringify({ jsonrpc: "2.0", id: ++rpc, method: "tools/call", params: { name, arguments: args, _meta: {
+      "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "alarm-agent", version: "1.0.0" }, "io.modelcontextprotocol/clientCapabilities": {} } } }),
+  });
+  const text = await res.text(), r = JSON.parse(text.split("\n").find((l) => l.startsWith("data: "))?.slice(6) ?? text).result;
+  return JSON.parse(r.content[0].text);
+}
+
+const STAGE = `<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box}html{overflow:hidden}body{margin:0;position:fixed;inset:0;overflow:clip;background:#07090b;font-family:Inter,system-ui,sans-serif;color:#fff}
+#view{position:absolute;inset:0 0 ${BAR * K}px;overflow:hidden}#cam{width:${W}px;height:${H - BAR}px;transform-origin:0 0;transform:scale(${K});transition:transform 1s cubic-bezier(.45,.05,.2,1)}
+iframe{border:0;width:100%;height:100%;display:block}
+#bar,.card{zoom:${K}}#cur,#rip{pointer-events:none}#bar{position:absolute;left:0;right:0;bottom:0;height:${BAR}px;background:#07090b;border-top:1px solid #262c34;padding:0 32px;display:flex;align-items:center;justify-content:space-between;gap:28px}
+#say{font-size:25px;font-weight:650;letter-spacing:-.01em;line-height:1.2;transition:opacity .22s}#say.off{opacity:0}
+#fine{font-size:12.5px;line-height:1.35;color:#94a0ae;max-width:250px;text-align:right;flex:none;transition:opacity .3s}
+#prog{position:absolute;left:0;top:-2px;height:3px;width:0;background:#5b8cff;transition:width .8s}
+#cur{position:absolute;left:0;top:0;width:44px;height:44px;z-index:9;transition:transform .7s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 5px rgba(0,0,0,.6))}
+#rip{position:absolute;width:18px;height:18px;border-radius:50%;border:3px solid #8fb2ff;opacity:0;z-index:8}#rip.go{animation:r .5s ease-out}@keyframes r{from{transform:scale(.4);opacity:1}to{transform:scale(3.4);opacity:0}}
+.card{position:absolute;inset:0;z-index:20;background:#0a0d11;display:flex;flex-direction:column;justify-content:center;padding:0 110px;opacity:0;pointer-events:none;transition:opacity .6s}.card.on{opacity:1}
+.card h1{font-size:74px;line-height:1.02;letter-spacing:-.03em;margin:0 0 20px;font-weight:800}.card p{font-size:27px;line-height:1.35;margin:0;color:#c4ccd6;max-width:900px}
+.card ul{list-style:none;margin:6px 0 30px;padding:0;display:grid;gap:18px;font-size:29px;font-weight:600;line-height:1.25}.card li span{color:#94a0ae;font-weight:500}
+.card small{font-size:18px;color:#94a0ae;line-height:1.5}
+</style><div id="view"><div id="cam"><iframe id="app"></iframe></div></div>
+<svg id="cur" viewBox="0 0 24 24" style="transform:translate(1300px,900px)"><path d="M4 2l15 9-7 1.6L8.6 20z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg><div id="rip"></div>
+<div id="bar"><div id="prog"></div><div id="say"></div><div id="fine"></div></div>
+<div id="t0" class="card on"><h1>IA no chão de fábrica</h1><p>Estudo de caso: um agente de IA ligado ao sistema de uma fábrica de tubos. Ele investiga e propõe. Uma pessoa decide.</p></div>
+<div id="t1" class="card"><h1 style="font-size:46px">O que este caso mostra</h1><ul><li>IA conectada a um sistema industrial <span>por MCP, com 17 ferramentas</span></li><li>Ela consulta e propõe, a pessoa aprova <span>e a regra está no servidor</span></li><li>Cada decisão fica registrada <span>com quem pediu e quem aprovou</span></li></ul><small>C#, .NET 10, PostgreSQL, MQTT e MCP. Fábrica fictícia, dados simulados.<br>github.com/Iv4nLanna/MES-MCP</small></div>`;
+
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: W * K, height: H * K }, deviceScaleFactor: 1, colorScheme: "dark" });
+const errors = []; page.on("pageerror", (e) => errors.push(e.message));
+await page.route("**/__stage", (r) => r.fulfill({ contentType: "text/html", body: STAGE }));
+const cdp = await page.context().newCDPSession(page), frames = [];
+cdp.on("Page.screencastFrame", (f) => {
+  cdp.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+  const file = `${String(frames.length).padStart(5, "0")}.jpg`;
+  frames.push({ file, ts: f.metadata.timestamp }); writeFileSync(`${OUT}/${file}`, Buffer.from(f.data, "base64"));
+});
+const wait = (ms) => page.waitForTimeout(ms), app = page.frameLocator("#app");
+let chapter = 0; const CHAPTERS = 24, t0 = Date.now(), log = [];
+async function say(text, fine) {
+  log.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${text}`);
+  await page.evaluate(async ([text, fine, w]) => {
+    const s = document.getElementById("say"), f = document.getElementById("fine");
+    s.classList.add("off"); await new Promise((r) => setTimeout(r, 200)); s.textContent = text; s.classList.remove("off");
+    if (fine !== undefined) f.textContent = fine; document.getElementById("prog").style.width = w + "%";
+  }, [text, fine, (++chapter / CHAPTERS) * 100]);
+}
+// Camera: centre an element of the dashboard at a zoom, never showing outside the page.
+async function cam(sel, z = 1.5, bottom = false) {
+  await page.evaluate(([sel, z, vw, vh, k, bottom]) => {
+    const c = document.getElementById("cam"); let x = 0, y = 0;
+    if (sel) { const b = document.getElementById("app").contentDocument.querySelector(sel).getBoundingClientRect();
+      x = Math.min(0, Math.max(vw - vw * z, vw / 2 - (b.left + b.width / 2) * z)); y = Math.min(0, Math.max(vh - vh * z, vh / 2 - (b.top + b.height / 2) * z)); if (bottom) y = vh - vh * z; } else z = 1;
+    c.style.transform = `translate(${x * k}px,${y * k}px) scale(${z * k})`;
+  }, [sel, z, W, H - BAR, K, bottom]);
+  if (!sel) await wait(1050);
+}
+const move = async (x, y) => { await page.evaluate(([x, y]) => (document.getElementById("cur").style.transform = `translate(${x - 8}px,${y - 4}px)`), [x, y]); await page.mouse.move(x, y); await wait(720); };
+// The iframe is scaled by the camera, so a point is worked out here: position in the page x camera.
+const where = (sel) => page.evaluate((sel) => {
+  const f = document.getElementById("app"), o = f.getBoundingClientRect(), b = [...f.contentDocument.querySelectorAll(sel)].find((e) => e.getClientRects().length).getBoundingClientRect(), z = o.width / f.offsetWidth;
+  return { x: o.left + (b.left + b.width / 2) * z, y: o.top + (b.top + b.height / 2) * z };
+}, sel);
+async function settled(sel) { for (let a = await where(sel); ; ) { await wait(120); const b = await where(sel); if (Math.hypot(a.x - b.x, a.y - b.y) < 1) return b; a = b; } }
+async function click(sel) {
+  const { x, y } = await settled(sel);
+  if (y > (H - BAR) * K || y < 0) throw new Error(`${sel} is off camera (y=${y})`);
+  await move(x, y);
+  const now = await where(sel); if (Math.hypot(now.x - x, now.y - y) > 3) return click(sel); // it moved meanwhile
+  await page.evaluate(([x, y]) => { const r = document.getElementById("rip"); r.style.left = x - 9 + "px"; r.style.top = y - 9 + "px"; r.classList.remove("go"); void r.offsetWidth; r.classList.add("go"); }, [x, y]);
+  await page.mouse.click(x, y); await wait(180);
+}
+const type = async (sel, text, delay = 45) => { await click(sel); await app.locator(sel).pressSequentially(text, { delay }); };
+const scrollTo = (sel, top) => page.evaluate(([sel, top]) => { const w = document.getElementById("app").contentWindow; w.scrollTo({ top: w.scrollY + w.document.querySelector(sel).getBoundingClientRect().top - top, behavior: "smooth" }); }, [sel, top]);
+const shiftClock = () => app.locator("#plant-clock").textContent();
+const until = async (hhmm) => { for (;;) { const c = await shiftClock(); if (c.includes("live") || c >= hhmm) return; await wait(60); } };
+
+await page.goto(BASE + "/__stage");
+await page.evaluate(() => (document.getElementById("app").src = "/#line"));
+await app.locator("body[data-ready=true]").waitFor(); await wait(1200);
+await cdp.send("Page.startScreencast", { format: "jpeg", quality: 93, maxWidth: 1920, maxHeight: 1080, everyNthFrame: 1 });
+
+// 1. The plant, moving with the shift's data
+await wait(3600);
+await say("Esta é a fábrica. A bobina de aço vira tubo.", "Fábrica fictícia, dados simulados");
+await scrollTo("section.hero", 66); await wait(300);
+await page.evaluate(() => document.getElementById("t0").classList.remove("on")); await wait(1900);
+await click("#plant-play"); await app.locator("#plant-play", { hasText: "Pause" }).waitFor({ timeout: 2000 }); await move(1700, 900);
+await say("O desenho repete a manhã inteira, com os dados do sistema.");
+await until("07:15"); await say("Forma, solda, corta, mede. O lote vai enchendo.");
+await until("07:52"); await say("Quando uma máquina para, a luz avisa e o motivo aparece.");
+await until("08:36"); await cam("#p-gauge", 1.75); await say("Agora repare no medidor: os tubos estão ficando mais largos.");
+await until("09:06"); await say("Ainda dentro do limite, mas o alarme dispara.");
+await until("live"); await wait(500);
+await cam(null); await click(".tabs [data-tab=quality]"); await wait(300); await cam("#spc", 1.7); await say("No gráfico de qualidade, a subida fica clara."); await wait(2900);
+await cam(null); await click(".tabs [data-tab=line]"); await scrollTo("section.hero", 66); await wait(600);
+
+// 2. The AI looks around: real MCP calls, shown live by the dashboard
+const fineAi = "Chamadas MCP reais, enviadas pelo roteiro da gravação, sem modelo de IA";
+const seen = async (t) => { await app.locator("#plant-note", { hasText: t }).waitFor({ timeout: 6000 }); };
+const from = "2026-01-14T10:00:00Z", to = "2026-01-15T10:00:00Z";
+await cam(null); await say("É aqui que a IA entra. O olho mostra o que ela está consultando.", fineAi); await wait(1500);
+const spc = await mcp("get_spc_chart", { from, to }); await seen("diameter"); await cam("#p-gauge", 1.5);
+const beyond = spc.violations.filter((v) => v.rule === "BEYOND_3_SIGMA");
+await say(`Ela lê as medidas: ${beyond.length === 2 ? "duas" : beyond.length} passaram do sinal de alerta.`); await wait(2300);
+const tr = await mcp("trace_material", { lot_code: LOT }); await seen("coils"); await cam("#p-coil", 1.5);
+await say(`Rastreia o aço: ${tr.coils.length} bobinas, ${tr.good_qty.toLocaleString("pt-BR")} tubos feitos.`); await wait(2300);
+const sop = await mcp("search_procedures", { query: "When do I hold a lot?" }); await seen("procedures"); await cam("#p-manual", 1.6);
+if (!JSON.stringify(sop).includes("SOP-05")) throw new Error("procedure search changed");
+await say("E consulta o manual: lote com alarme deve ser segurado."); await wait(2500);
+
+// 3. It can only propose
+const reason = `Outer diameter beyond the upper control limit at ${beyond.map((v) => v.at.slice(11, 16)).join(" and ")} UTC (${beyond.map((v) => "+" + v.deviation_mm).join(" and ")} mm, spec ±${spc.usl_mm} mm). Inspect the lot before it ships.`;
+const { change_id: id } = await mcp("propose_lot_hold", { lot_code: LOT, reason }); await seen("proposes"); await cam("#p-lot", 1.6);
+await page.evaluate(() => document.getElementById("app").contentWindow.refreshPlant());
+await say("Então propõe: segurar este lote até a inspeção."); await wait(2600);
+const no = await mcp("apply_change", { change_id: id }); await seen("Refused"); if (no.error_code !== "APPROVAL_REQUIRED") throw new Error("apply was not refused");
+await say("Se tentar aplicar sozinha, o sistema recusa."); await wait(2600);
+
+// 4. A person decides
+await cam(null); await say("A decisão é de uma pessoa.", ""); await page.evaluate(() => document.getElementById("app").contentWindow.scrollTo({ top: 0, behavior: "smooth" })); await wait(700);
+await click(".kpi[data-key=pending]"); await wait(500); await scrollTo("#approvals", 74); await wait(800);
+await app.locator(`.change[data-id="${id}"]`).waitFor(); await cam("#approvals", 1.45); await wait(900);
+await say("O supervisor lê o que muda e o motivo, com as evidências."); await wait(3000);
+await say("E aprova com uma chave que a IA nunca recebe.");
+await type("#appr-key", KEY, 40); await click(`.change[data-id="${id}"] .approve`); await app.locator(`.change[data-id="${id}"]`).waitFor({ state: "detached" });
+const done = await mcp("apply_change", { change_id: id }); if (!done.applied) throw new Error("apply failed after approval");
+await app.locator("#audit li.fresh").first().waitFor({ timeout: 8000 }); await cam("#audit", 1.4);
+await say("Tudo fica registrado: quem pediu, quem aprovou, o que mudou."); await wait(3000);
+await cam(null); await click(".tabs [data-tab=line]"); await page.evaluate(() => document.getElementById("app").contentWindow.refreshPlant());
+await scrollTo("section.hero", 66); await wait(700); await cam("#p-lot", 1.6); await say("Na fábrica, o lote fica separado."); await wait(2600);
+
+// 5. The assistant
+await cam(null); await say("O operador também tem um assistente dentro da tela.", "Gravado sem chave de IA: aqui ele busca nos procedimentos");
+await click("#copilot-open"); await wait(1100); await wait(700); await cam("#copilot", 1.3, true); await wait(1050);
+await say("Ele pergunta com as próprias palavras."); await type("#cp-q", "The impeder is overheating, what do I do?", 42); await click("#cp-form button");
+await app.locator(".msg.assistant .cite").first().waitFor(); await wait(900);
+await say("A resposta vem do procedimento da fábrica, com a fonte."); await click(".msg.assistant .cite summary"); await wait(3000);
+await type("#cp-q", "How do I read the SPC chart?", 38); await click("#cp-form button"); await app.locator(".msg.assistant").nth(2).waitFor(); await wait(700);
+await say("Serve para resolver um problema ou para aprender o processo."); await click(".msg.assistant:last-child .cite summary"); await wait(2500);
+await cam(null); await say("E para quem nunca viu o sistema, um tour guiado.", ""); await click(".chip.tour"); await wait(2000);
+for (let i = 0; i < 4; i++) { await click("#tour-pop [data-a=next]"); await wait(i === 0 ? 1200 : 1350); if (i === 1) await say("Ele explica cada parte: produção, paradas, perdas."); }
+await wait(900); await click("#tour-pop [data-a=end]"); await wait(400);
+
+// 6. Close
+await page.evaluate(() => { document.getElementById("t1").classList.add("on"); document.getElementById("cur").style.opacity = 0; }); await wait(6500);
+await cdp.send("Page.stopScreencast"); await browser.close();
+const lines = frames.map((f, i) => `file '${f.file}'\nduration ${Math.max(0.001, (frames[i + 1]?.ts ?? f.ts + 0.05) - f.ts).toFixed(4)}`);
+writeFileSync(`${OUT}/frames.txt`, lines.join("\n") + `\nfile '${frames.at(-1).file}'\n`);
+console.log(log.join("\n")); console.log(`captions ${chapter}, frames ${frames.length}, ${(frames.at(-1).ts - frames[0].ts).toFixed(1)}s, page errors: ${errors.length ? errors.join("; ") : "none"}`);

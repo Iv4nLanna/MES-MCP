@@ -9,5 +9,6 @@ TestResults/
 eval/results/run-*.json
 node_modules/
 .demo-frames/
+.showcase/
 .demo-alarms.txt
 .design/

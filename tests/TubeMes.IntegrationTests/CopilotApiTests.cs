@@ -61,7 +61,7 @@ public sealed class CopilotApiTests(MesFixture f) : IClassFixture<MesFixture>, I
         var body = await MesFixture.ReadJson(res);
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         Assert.Equal("search", body.GetProperty("mode").GetString());
-        Assert.StartsWith("AI is off", body.GetProperty("answer").GetString());
+        Assert.StartsWith("These procedure sections", body.GetProperty("answer").GetString());
         Assert.Equal("SOP-01", body.GetProperty("citations")[0].GetProperty("sop_id").GetString());
     }
 

@@ -80,7 +80,7 @@ public static class CopilotEndpoint
             mode = b.AiEnabled ? "ai" : "search",
             message = b.AiEnabled
                 ? "AI answers with the MES tools and the plant procedures, through MCP. It can only propose changes."
-                : "AI is off on this server (no Anthropic key). Questions search the plant procedures instead, and the guided tour works.",
+                : "Ask a question and I find the matching procedure and show its source. (No AI key on this server; with one, Claude answers.)",
         }));
 
         api.MapPost("/copilot/chat", async (ChatRequest body, ICopilotBackend b, Procedures procedures, CancellationToken ct) =>
@@ -114,8 +114,8 @@ public static class CopilotEndpoint
             {
                 mode = "search",
                 answer = sections.Count == 0
-                    ? "AI is off on this server, and no procedure section matched. Try other words, or take the guided tour."
-                    : "AI is off on this server, so here are the procedure sections that match your question:",
+                    ? "No procedure section matched. Try other words, or take the guided tour."
+                    : "These procedure sections match your question:",
                 citations = sections.Select(Cite),
                 tools_used = new[] { "procedure search (no AI)" },
                 proposals = Array.Empty<string>(),

@@ -35,6 +35,13 @@
           <h1 id="line-h">Production line</h1>
           <p class="muted" id="line-summary">Loading…</p>
         </div>
+        <div id="plant" class="plant" aria-label="Animated view of the line"></div>
+        <div class="plant-bar">
+          <button id="plant-play" class="btn ghost" type="button">▶ Replay the shift</button>
+          <input id="plant-time" type="range" min="0" max="240" value="240" step="1" aria-label="Time in the shift">
+          <span id="plant-clock" class="plant-clock">live</span>
+          <span id="plant-note" class="plant-note" aria-live="polite"></span>
+        </div>
         <div id="line" class="line"></div>
         <div id="current-order" class="current"></div>
       </section>
@@ -137,5 +144,6 @@
   <div id="tour-hole" class="tour-hole" hidden></div>
   <div id="tour-pop" class="tour-pop" role="dialog" aria-live="polite" hidden></div>
   <script src="app.js"></script>
+  <script src="plant.js"></script>
 </body>
 </html>
