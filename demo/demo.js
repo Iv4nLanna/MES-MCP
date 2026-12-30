@@ -103,7 +103,7 @@ el.addEventListener("click", (e) => {
   const b = e.target.closest("button"); if (!b) return;
   if (b.dataset.l) { lang = b.dataset.l; render(); return; }
   const a = b.dataset.a;
-  if (a === "next") next(); else if (a === "again") location.replace(location.pathname);
+  if (a === "next") next(); else if (a === "again") { history.replaceState(null, "", location.pathname + location.search); location.reload(); }
   else if (a === "close" || a === "open") el.classList.toggle("min", a === "close");
   else if (a === "tour") { el.classList.add("min"); startTour(); }
 });

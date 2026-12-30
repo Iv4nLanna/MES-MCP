@@ -435,7 +435,7 @@ async function renderPending() {
 async function decide(el, action) {
   const key = $("appr-key").value.trim(), err = el.querySelector(".err");
   if (!key) { err.hidden = false; err.textContent = "Enter the approver key first."; return; }
-  sessionStorage.setItem("approverKey", key);
+  try { sessionStorage.setItem("approverKey", key); } catch {}
   const res = await fetch(`/api/changes/${el.dataset.id}/${action}`, {
     method: "POST", headers: { "Content-Type": "application/json", "X-Api-Key": key, "X-Actor": $("appr-name").value.trim() || "supervisor" },
     body: JSON.stringify({ comment: action === "approve" ? "approved in dashboard" : "rejected in dashboard" }),
@@ -674,7 +674,7 @@ async function boot() {
   $("clock").textContent = t(clock.now) + " UTC";
   $("shift").textContent = `Shift ${clock.current_shift}`;
   $("seed").textContent = clock.seed;
-  $("appr-key").value = sessionStorage.getItem("approverKey") || "";
+  try { $("appr-key").value = sessionStorage.getItem("approverKey") || ""; } catch {}
   const current = (await get("/api/orders?status=in_progress&limit=1")).orders[0];
   await Promise.all([renderLine(), renderGantt(), renderTiles(), renderLosses(), renderPareto(), renderHeat(), renderSpc(), renderTrace(current?.order_code ?? "PO-0001"), renderShift(), renderQueue(), renderPending(), renderAudit()]);
   if (spcState && !spcState.in_control) $("line-summary").textContent += " · outer diameter out of control";
