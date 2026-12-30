@@ -6,9 +6,11 @@
 
 ![The animated plant replays the morning: steel becomes tube, the diameter gauge climbs into the alarm, the AI proposes holding the lot and is refused, a supervisor approves, and the lot is taped off](docs/images/plant.gif)
 
+**[▶ Try the live demo](https://iv4nlanna.github.io/MES-MCP/)**: you are the supervisor, approve or reject what the AI proposes (Portuguese or English, works on a phone)
+
 **[Watch the full video](docs/media/showcase.mp4)** (2 min, captions in Portuguese and English)
 
-<sub>Recorded on the running system. The recording script sent the MCP calls you see: no AI model ran in this video.</sub>
+<sub>Both were recorded on the running system, and a script sent the MCP calls you see: no AI model runs in the demo or in the video.</sub>
 
 > This is not a product. It is a study of how to put AI inside an industrial system without losing control of it. The factory is a simulated tube mill, and all data is fictional.
 
