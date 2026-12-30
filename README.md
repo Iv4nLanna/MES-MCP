@@ -1,20 +1,34 @@
 # MES-MCP
 
-**An AI that can read a factory's production system, and can't change anything until a person says yes.**
+**A case study of AI on the factory floor: the AI investigates and proposes, a person decides.**
 
 [![ci](https://github.com/Iv4nLanna/MES-MCP/actions/workflows/ci.yml/badge.svg)](https://github.com/Iv4nLanna/MES-MCP/actions/workflows/ci.yml)
 
-![Narrated demo: the plant, an SPC alarm, the AI agent investigating over MCP, its proposal refused until a supervisor approves, the change applied and audited, the operator assistant citing a procedure, and the guided tour](docs/images/demo.gif)
+![The animated plant replays the morning: steel becomes tube, the diameter gauge climbs into the alarm, the AI proposes holding the lot and is refused, a supervisor approves, and the lot is taped off](docs/images/plant.gif)
 
-<sub>49-second demo recorded from a fresh `docker compose up`. Every number on screen is a real output of the running stack. [Full quality MP4 (4 MB)](docs/media/demo.mp4)</sub>
+**[Watch the full video](docs/media/showcase.mp4)** (2 min, captions in Portuguese and English)
 
-> All data is fictional, made by a seeded simulator of a small tube mill. No real company, plant, product or rule is used.
+<sub>Recorded on the running system. The recording script sent the MCP calls you see: no AI model ran in this video.</sub>
 
-## The idea in 30 seconds
+> This is not a product. It is a study of how to put AI inside an industrial system without losing control of it. The factory is a simulated tube mill, and all data is fictional.
 
-- In a factory, the answers to "why did the welder stop?" or "is this lot OK?" live in the **MES**, the system that tracks production. Getting them out takes screens, reports and SQL.
-- This project connects an AI assistant to a simulated MES through an **MCP server written in C#**. The AI asks the MES and answers with real numbers.
-- The AI can also **propose** a change, such as putting a lot on hold. **The server refuses to apply it until a supervisor approves**, and every change is written to an audit log.
+## The story in the video
+
+1. A steel coil becomes tube. During the morning, the tubes get slightly wider.
+2. They are still within tolerance, but the alarm goes off: something in the process is changing.
+3. The AI reads the measurements, traces the steel and checks the plant procedure, which says to hold the lot.
+4. It **proposes** the hold. When it tries to apply it alone, **the server refuses**.
+5. A supervisor approves, the lot is held, and the audit log keeps who asked and who approved.
+
+## What this case shows
+
+| A factory would ask | The answer here |
+|---|---|
+| Does the AI use real data, or guess? | It asks the production system (the **MES**) through an **MCP server written in C#**, with 17 tools |
+| Can it break something? | Nothing changes until a person approves. The approval key is one it never has, so the rule does not depend on the prompt |
+| Can I see what it is doing? | The dashboard shows where the AI is looking, live, and each tool call can be traced down to the SQL |
+| Where does an answer come from? | The operator assistant cites the plant procedure it used |
+| How do you know it works? | 110 automated tests and a browser check of the dashboard. A [20-question evaluation](docs/how-it-works.md#evaluation) with Claude is ready but [not run yet](#status) |
 
 ## What is in the box
 
@@ -25,10 +39,10 @@
 | **Line simulator** | 3 machines sending events over MQTT, like a PLC gateway |
 | **Alarm agent** | When SPC or an unexplained stop raises an alarm, Claude investigates and leaves one proposal |
 | **Operator assistant** | A chat in the dashboard that answers from the plant procedures and cites them, plus a guided tour |
-| **Dashboard** | ISA-101 style: grey when normal, colour only when something needs a person |
+| **Dashboard** | An animated plant driven by the MES data, with a replay of the shift. ISA-101 style: grey when normal, colour only when something needs a person |
 | **Tracing** | Each AI tool call is one OpenTelemetry trace, from MCP down to SQL, in Jaeger |
 
-![Line tab: six KPIs on top, the three machines with only the welder's unexplained stop highlighted, and a 24-hour Gantt](docs/images/line.png)
+![Line tab: six KPIs on top, then the animated plant with a light on each machine, the diameter gauge in alarm and the finished lot](docs/images/line.png)
 
 ## How it works
 
@@ -74,7 +88,7 @@ For *"Why did the welder's OEE drop yesterday?"* the AI calls `get_plant_clock`,
 
 | | |
 |---|---|
-| **Tested on every push** | 67 unit and 42 integration tests (real PostgreSQL and MQTT), a Playwright check of the dashboard, and a full `docker compose up` smoke test |
+| **Tested on every push to main** | 67 unit and 43 integration tests (real PostgreSQL and MQTT), a Playwright check of the dashboard, and a full `docker compose up` smoke test |
 | **Not run yet** | The 20-question evaluation with Claude, and the alarm agent and assistant with a real Claude model. The tests use a scripted model, so no accuracy, latency or cost figures are claimed |
 
 ## Learn more

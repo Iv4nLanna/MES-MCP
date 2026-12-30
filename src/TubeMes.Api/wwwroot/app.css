@@ -462,7 +462,7 @@ button.node:hover { border-color: var(--line-2); background: var(--surface-3); }
 .plant .hole { fill: var(--p-ink); stroke: var(--p-steel); stroke-width: 5; } .plant .rim { fill: none; stroke: var(--p-steel2); stroke-width: 1.5; }
 .plant .tag { opacity: 0; transition: opacity .4s; } .plant .tag.show { opacity: 1; }
 #p-person { opacity: .55; transition: opacity .4s; } #p-person.called { opacity: 1; }
-#p-eye { opacity: 0; transition: opacity .4s, transform .8s cubic-bezier(.4,0,.2,1); } #p-eye.show { opacity: 1; } #p-iris { transition: transform .5s; } #p-beam { fill: #8fb2ff; opacity: .28; } #p-eye text { fill: var(--ink); font-size: 16px; font-weight: 750; }
+#p-eye { opacity: 0; transform: translate(1123px, 80px); transition: opacity .4s, transform .8s cubic-bezier(.4,0,.2,1); } #p-eye.show { opacity: 1; } #p-iris { transition: transform .5s; } #p-beam { fill: #8fb2ff; opacity: .28; } #p-eye text { fill: var(--ink); font-size: 16px; font-weight: 750; }
 .plant-bar { display: flex; align-items: center; gap: 12px; margin: 12px 0 18px; flex-wrap: wrap; font-size: 13px; }
 .plant-bar input { flex: 1 1 160px; accent-color: var(--ink-2); min-width: 0; }
 .plant-clock { font-weight: 650; font-variant-numeric: tabular-nums; min-width: 78px; } .plant-note { flex: 0 1 300px; color: var(--ink-2); } .plant-note.warn { color: var(--warn-ink); } .plant-note.ai { color: var(--focus); font-weight: 600; }

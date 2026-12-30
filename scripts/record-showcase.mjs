@@ -1,4 +1,4 @@
-// Records the showcase video (Portuguese captions, for people outside the field): the living plant, the AI looking around,
+// Records the showcase video (captions in Portuguese and English, for people outside the field): the living plant, the AI looking around,
 // its proposal, a person's approval, the audit log, the assistant and the tour.
 // The dashboard runs inside a stage page (an iframe with a camera, a cursor and a caption bar), so nothing covers it.
 // Every number comes from the running stack. No model runs here: the MCP calls are sent by this script under the alarm
@@ -10,7 +10,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 
 const BASE = process.env.BASE ?? "http://localhost:8080", MCP = process.env.MCP ?? "http://localhost:5100/mcp";
 const KEY = process.env.MES_APPROVER_KEY ?? "local-approver-key", OUT = process.env.OUT ?? ".showcase";
-const LOT = "PO-0036-20260115-A", W = 1280, H = 720, BAR = 84, K = 1.5; // the page is laid out at 1280 and drawn at 1920x1080
+const LOT = "PO-0036-20260115-A", W = 1280, H = 720, BAR = 88, K = 1.5; // the page is laid out at 1280 and drawn at 1920x1080
 rmSync(OUT, { recursive: true, force: true }); mkdirSync(OUT, { recursive: true });
 
 let rpc = 0;
@@ -30,20 +30,20 @@ const STAGE = `<!doctype html><meta charset="utf-8"><style>
 #view{position:absolute;inset:0 0 ${BAR * K}px;overflow:hidden}#cam{width:${W}px;height:${H - BAR}px;transform-origin:0 0;transform:scale(${K});transition:transform 1s cubic-bezier(.45,.05,.2,1)}
 iframe{border:0;width:100%;height:100%;display:block}
 #bar,.card{zoom:${K}}#cur,#rip{pointer-events:none}#bar{position:absolute;left:0;right:0;bottom:0;height:${BAR}px;background:#07090b;border-top:1px solid #262c34;padding:0 32px;display:flex;align-items:center;justify-content:space-between;gap:28px}
-#say{font-size:25px;font-weight:650;letter-spacing:-.01em;line-height:1.2;transition:opacity .22s}#say.off{opacity:0}
-#fine{font-size:12.5px;line-height:1.35;color:#94a0ae;max-width:250px;text-align:right;flex:none;transition:opacity .3s}
+#say{font-size:21px;font-weight:600;letter-spacing:-.005em;line-height:1.2;display:grid;gap:7px;transition:opacity .22s}#say.off{opacity:0}#say>div{display:flex;align-items:center;gap:12px}#say b{font-size:12px;font-weight:700;letter-spacing:.04em;width:30px;text-align:center;padding:3px 0;border-radius:4px;background:#2b323b;color:#fff}[lang=en]{color:#9cc0ff}#say [lang] b{background:#1d3563;color:#9cc0ff}
+#fine{font-size:12px;line-height:1.5;color:#94a0ae;white-space:pre-line;text-align:right;flex:none;transition:opacity .3s}
 #prog{position:absolute;left:0;top:-2px;height:3px;width:0;background:#5b8cff;transition:width .8s}
 #cur{position:absolute;left:0;top:0;width:44px;height:44px;z-index:9;transition:transform .7s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 5px rgba(0,0,0,.6))}
 #rip{position:absolute;width:18px;height:18px;border-radius:50%;border:3px solid #8fb2ff;opacity:0;z-index:8}#rip.go{animation:r .5s ease-out}@keyframes r{from{transform:scale(.4);opacity:1}to{transform:scale(3.4);opacity:0}}
-.card{position:absolute;inset:0;z-index:20;background:#0a0d11;display:flex;flex-direction:column;justify-content:center;padding:0 110px;opacity:0;pointer-events:none;transition:opacity .6s}.card.on{opacity:1}
-.card h1{font-size:74px;line-height:1.02;letter-spacing:-.03em;margin:0 0 20px;font-weight:800}.card p{font-size:27px;line-height:1.35;margin:0;color:#c4ccd6;max-width:900px}
-.card ul{list-style:none;margin:6px 0 30px;padding:0;display:grid;gap:18px;font-size:29px;font-weight:600;line-height:1.25}.card li span{color:#94a0ae;font-weight:500}
-.card small{font-size:18px;color:#94a0ae;line-height:1.5}
+.card{position:absolute;inset:0;z-index:20;background:#0a0d11;display:grid;grid-template-columns:1fr 1fr;align-content:center;padding:0 72px;opacity:0;pointer-events:none;transition:opacity .6s}.card.on{opacity:1}
+.card section{padding:4px 48px 4px 0}.card section+section{padding:4px 0 4px 48px;border-left:2px solid #262c34}.card b{font-size:15px;letter-spacing:.06em;opacity:.75}
+.card h1{font-size:58px;line-height:1.04;letter-spacing:-.03em;margin:14px 0 22px;font-weight:800}.card p{font-size:25px;line-height:1.38;margin:0}
+#t1 h1{font-size:40px}.card ul{list-style:none;margin:0;padding:0;display:grid;gap:18px;font-size:23px;font-weight:550;line-height:1.3}.card li{min-height:60px}.card small{grid-column:1/3;margin-top:36px;font-size:17px;color:#94a0ae}
 </style><div id="view"><div id="cam"><iframe id="app"></iframe></div></div>
 <svg id="cur" viewBox="0 0 24 24" style="transform:translate(1300px,900px)"><path d="M4 2l15 9-7 1.6L8.6 20z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg><div id="rip"></div>
-<div id="bar"><div id="prog"></div><div id="say"></div><div id="fine"></div></div>
-<div id="t0" class="card on"><h1>IA no chão de fábrica</h1><p>Estudo de caso: um agente de IA ligado ao sistema de uma fábrica de tubos. Ele investiga e propõe. Uma pessoa decide.</p></div>
-<div id="t1" class="card"><h1 style="font-size:46px">O que este caso mostra</h1><ul><li>IA conectada a um sistema industrial <span>por MCP, com 17 ferramentas</span></li><li>Ela consulta e propõe, a pessoa aprova <span>e a regra está no servidor</span></li><li>Cada decisão fica registrada <span>com quem pediu e quem aprovou</span></li></ul><small>C#, .NET 10, PostgreSQL, MQTT e MCP. Fábrica fictícia, dados simulados.<br>github.com/Iv4nLanna/MES-MCP</small></div>`;
+<div id="bar"><div id="prog"></div><div id="say"><div><b>PT</b><span></span></div><div lang="en"><b>EN</b><span></span></div></div><div id="fine"></div></div>
+<div id="t0" class="card on"><section><b>PT</b><h1>IA no chão<br>de fábrica</h1><p>Estudo de caso: a IA investiga e propõe. Uma pessoa decide.</p></section><section lang="en"><b>EN</b><h1>AI on the<br>factory floor</h1><p>Case study: the AI investigates and proposes. A person decides.</p></section></div>
+<div id="t1" class="card"><section><b>PT</b><h1>O que este caso mostra</h1><ul><li>IA conectada a um sistema industrial por MCP, com 17 ferramentas</li><li>Ela propõe, uma pessoa aprova, e o servidor garante a regra</li><li>Tudo fica registrado: quem pediu e quem aprovou</li></ul></section><section lang="en"><b>EN</b><h1>What this case shows</h1><ul><li>AI connected to an industrial system over MCP, with 17 tools</li><li>It proposes, a person approves, and the server enforces the rule</li><li>Everything is recorded: who asked and who approved</li></ul></section><small>C#, .NET 10, PostgreSQL, MQTT, MCP · github.com/Iv4nLanna/MES-MCP</small></div>`;
 
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: W * K, height: H * K }, deviceScaleFactor: 1, colorScheme: "dark" });
@@ -57,13 +57,13 @@ cdp.on("Page.screencastFrame", (f) => {
 });
 const wait = (ms) => page.waitForTimeout(ms), app = page.frameLocator("#app");
 let chapter = 0; const CHAPTERS = 24, t0 = Date.now(), log = [];
-async function say(text, fine) {
+async function say(text, en, fine) {
   log.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${text}`);
-  await page.evaluate(async ([text, fine, w]) => {
+  await page.evaluate(async ([text, en, fine, w]) => {
     const s = document.getElementById("say"), f = document.getElementById("fine");
-    s.classList.add("off"); await new Promise((r) => setTimeout(r, 200)); s.textContent = text; s.classList.remove("off");
+    s.classList.add("off"); await new Promise((r) => setTimeout(r, 200)); s.firstChild.lastChild.textContent = text; s.lastChild.lastChild.textContent = en; s.classList.remove("off");
     if (fine !== undefined) f.textContent = fine; document.getElementById("prog").style.width = w + "%";
-  }, [text, fine, (++chapter / CHAPTERS) * 100]);
+  }, [text, en, fine, (++chapter / CHAPTERS) * 100]);
 }
 // Camera: centre an element of the dashboard at a zoom, never showing outside the page.
 async function cam(sel, z = 1.5, bottom = false) {
@@ -102,64 +102,64 @@ await cdp.send("Page.startScreencast", { format: "jpeg", quality: 93, maxWidth: 
 
 // 1. The plant, moving with the shift's data
 await wait(3600);
-await say("Esta é a fábrica. A bobina de aço vira tubo.", "Fábrica fictícia, dados simulados");
+await say("Esta é a fábrica. A bobina de aço vira tubo.", "This is the factory. A steel coil becomes tube.", "Fábrica fictícia, dados simulados\nFictional plant, simulated data");
 await scrollTo("section.hero", 66); await wait(300);
 await page.evaluate(() => document.getElementById("t0").classList.remove("on")); await wait(1900);
 await click("#plant-play"); await app.locator("#plant-play", { hasText: "Pause" }).waitFor({ timeout: 2000 }); await move(1700, 900);
-await say("O desenho repete a manhã inteira, com os dados do sistema.");
-await until("07:15"); await say("Forma, solda, corta, mede. O lote vai enchendo.");
-await until("07:52"); await say("Quando uma máquina para, a luz avisa e o motivo aparece.");
-await until("08:36"); await cam("#p-gauge", 1.75); await say("Agora repare no medidor: os tubos estão ficando mais largos.");
-await until("09:06"); await say("Ainda dentro do limite, mas o alarme dispara.");
+await say("O desenho repete a manhã inteira, com os dados do sistema.", "The drawing replays the whole morning, from the system's data.");
+await until("07:15"); await say("Forma, solda, corta, mede. O lote vai enchendo.", "Form, weld, cut, measure. The lot fills up.");
+await until("07:52"); await say("Quando uma máquina para, a luz avisa e o motivo aparece.", "When a machine stops, its light warns and the reason shows up.");
+await until("08:36"); await cam("#p-gauge", 1.75); await say("Agora repare no medidor: os tubos estão ficando mais largos.", "Now watch the gauge: the tubes are getting wider.");
+await until("09:06"); await say("Ainda dentro do limite, mas o alarme dispara.", "Still within tolerance, but the alarm goes off.");
 await until("live"); await wait(500);
-await cam(null); await click(".tabs [data-tab=quality]"); await wait(300); await cam("#spc", 1.7); await say("No gráfico de qualidade, a subida fica clara."); await wait(2900);
+await cam(null); await click(".tabs [data-tab=quality]"); await wait(300); await cam("#spc", 1.7); await say("No gráfico de qualidade, a subida fica clara.", "The quality chart makes the climb clear."); await wait(2900);
 await cam(null); await click(".tabs [data-tab=line]"); await scrollTo("section.hero", 66); await wait(600);
 
 // 2. The AI looks around: real MCP calls, shown live by the dashboard
-const fineAi = "Chamadas MCP reais, enviadas pelo roteiro da gravação, sem modelo de IA";
+const fineAi = "Chamadas MCP reais, enviadas pelo roteiro, sem modelo de IA\nReal MCP calls, sent by the script, no AI model";
 const seen = async (t) => { await app.locator("#plant-note", { hasText: t }).waitFor({ timeout: 6000 }); };
 const from = "2026-01-14T10:00:00Z", to = "2026-01-15T10:00:00Z";
-await cam(null); await say("É aqui que a IA entra. O olho mostra o que ela está consultando.", fineAi); await wait(1500);
+await cam(null); await say("É aqui que a IA entra. O olho mostra o que ela está consultando.", "This is where the AI comes in. The eye shows what it is reading.", fineAi); await wait(1500);
 const spc = await mcp("get_spc_chart", { from, to }); await seen("diameter"); await cam("#p-gauge", 1.5);
 const beyond = spc.violations.filter((v) => v.rule === "BEYOND_3_SIGMA");
-await say(`Ela lê as medidas: ${beyond.length === 2 ? "duas" : beyond.length} passaram do sinal de alerta.`); await wait(2300);
+await say(`Ela lê as medidas: ${beyond.length === 2 ? "duas" : beyond.length} passaram do sinal de alerta.`, `It reads the measurements: ${beyond.length === 2 ? "two" : beyond.length} are past the warning limit.`); await wait(2300);
 const tr = await mcp("trace_material", { lot_code: LOT }); await seen("coils"); await cam("#p-coil", 1.5);
-await say(`Rastreia o aço: ${tr.coils.length} bobinas, ${tr.good_qty.toLocaleString("pt-BR")} tubos feitos.`); await wait(2300);
+await say(`Rastreia o aço: ${tr.coils.length} bobinas, ${tr.good_qty.toLocaleString("pt-BR")} tubos feitos.`, `It traces the steel: ${tr.coils.length} coils, ${tr.good_qty.toLocaleString("en-US")} tubes made.`); await wait(2300);
 const sop = await mcp("search_procedures", { query: "When do I hold a lot?" }); await seen("procedures"); await cam("#p-manual", 1.6);
 if (!JSON.stringify(sop).includes("SOP-05")) throw new Error("procedure search changed");
-await say("E consulta o manual: lote com alarme deve ser segurado."); await wait(2500);
+await say("E consulta o manual: lote com alarme deve ser segurado.", "And it checks the procedure: a lot with an alarm must be held."); await wait(2500);
 
 // 3. It can only propose
 const reason = `Outer diameter beyond the upper control limit at ${beyond.map((v) => v.at.slice(11, 16)).join(" and ")} UTC (${beyond.map((v) => "+" + v.deviation_mm).join(" and ")} mm, spec ±${spc.usl_mm} mm). Inspect the lot before it ships.`;
 const { change_id: id } = await mcp("propose_lot_hold", { lot_code: LOT, reason }); await seen("proposes"); await cam("#p-lot", 1.6);
 await page.evaluate(() => document.getElementById("app").contentWindow.refreshPlant());
-await say("Então propõe: segurar este lote até a inspeção."); await wait(2600);
+await say("Então propõe: segurar este lote até a inspeção.", "So it proposes: hold this lot until it is inspected."); await wait(2600);
 const no = await mcp("apply_change", { change_id: id }); await seen("Refused"); if (no.error_code !== "APPROVAL_REQUIRED") throw new Error("apply was not refused");
-await say("Se tentar aplicar sozinha, o sistema recusa."); await wait(2600);
+await say("Se tentar aplicar sozinha, o sistema recusa.", "If it tries to apply it alone, the system refuses."); await wait(2600);
 
 // 4. A person decides
-await cam(null); await say("A decisão é de uma pessoa.", ""); await page.evaluate(() => document.getElementById("app").contentWindow.scrollTo({ top: 0, behavior: "smooth" })); await wait(700);
+await cam(null); await say("A decisão é de uma pessoa.", "The decision belongs to a person.", ""); await page.evaluate(() => document.getElementById("app").contentWindow.scrollTo({ top: 0, behavior: "smooth" })); await wait(700);
 await click(".kpi[data-key=pending]"); await wait(500); await scrollTo("#approvals", 74); await wait(800);
 await app.locator(`.change[data-id="${id}"]`).waitFor(); await cam("#approvals", 1.45); await wait(900);
-await say("O supervisor lê o que muda e o motivo, com as evidências."); await wait(3000);
-await say("E aprova com uma chave que a IA nunca recebe.");
-await type("#appr-key", KEY, 40); await click(`.change[data-id="${id}"] .approve`); await app.locator(`.change[data-id="${id}"]`).waitFor({ state: "detached" });
+await say("O supervisor lê o que muda e o motivo, com as evidências.", "The supervisor reads what changes and why, with the evidence."); await wait(3000);
+await say("E aprova com uma chave que a IA nunca recebe.", "And approves with a key the AI never gets.");
+await type("#appr-key", KEY, 40); await wait(500); await click(`.change[data-id="${id}"] .approve`); await app.locator(`.change[data-id="${id}"]`).waitFor({ state: "detached" });
 const done = await mcp("apply_change", { change_id: id }); if (!done.applied) throw new Error("apply failed after approval");
 await app.locator("#audit li.fresh").first().waitFor({ timeout: 8000 }); await cam("#audit", 1.4);
-await say("Tudo fica registrado: quem pediu, quem aprovou, o que mudou."); await wait(3000);
+await say("Tudo fica registrado: quem pediu, quem aprovou, o que mudou.", "Everything is recorded: who asked, who approved, what changed."); await wait(3000);
 await cam(null); await click(".tabs [data-tab=line]"); await page.evaluate(() => document.getElementById("app").contentWindow.refreshPlant());
-await scrollTo("section.hero", 66); await wait(700); await cam("#p-lot", 1.6); await say("Na fábrica, o lote fica separado."); await wait(2600);
+await scrollTo("section.hero", 66); await wait(700); await cam("#p-lot", 1.6); await say("Na fábrica, o lote fica separado.", "On the floor, the lot is set aside."); await wait(2600);
 
 // 5. The assistant
-await cam(null); await say("O operador também tem um assistente dentro da tela.", "Gravado sem chave de IA: aqui ele busca nos procedimentos");
+await cam(null); await say("O operador também tem um assistente dentro da tela.", "The operator also has an assistant on the screen.", "Sem chave de IA: ele busca nos procedimentos\nNo AI key: it searches the procedures");
 await click("#copilot-open"); await wait(1100); await wait(700); await cam("#copilot", 1.3, true); await wait(1050);
-await say("Ele pergunta com as próprias palavras."); await type("#cp-q", "The impeder is overheating, what do I do?", 42); await click("#cp-form button");
+await say("Ele pergunta com as próprias palavras.", "They ask in their own words."); await type("#cp-q", "The impeder is overheating, what do I do?", 42); await click("#cp-form button");
 await app.locator(".msg.assistant .cite").first().waitFor(); await wait(900);
-await say("A resposta vem do procedimento da fábrica, com a fonte."); await click(".msg.assistant .cite summary"); await wait(3000);
+await say("A resposta vem do procedimento da fábrica, com a fonte.", "The answer comes from the plant procedure, with its source."); await click(".msg.assistant .cite summary"); await wait(3000);
 await type("#cp-q", "How do I read the SPC chart?", 38); await click("#cp-form button"); await app.locator(".msg.assistant").nth(2).waitFor(); await wait(700);
-await say("Serve para resolver um problema ou para aprender o processo."); await click(".msg.assistant:last-child .cite summary"); await wait(2500);
-await cam(null); await say("E para quem nunca viu o sistema, um tour guiado.", ""); await click(".chip.tour"); await wait(2000);
-for (let i = 0; i < 4; i++) { await click("#tour-pop [data-a=next]"); await wait(i === 0 ? 1200 : 1350); if (i === 1) await say("Ele explica cada parte: produção, paradas, perdas."); }
+await say("Serve para resolver um problema ou para aprender o processo.", "Useful to solve a problem or to learn the process."); await click(".msg.assistant:last-child .cite summary"); await wait(2500);
+await cam(null); await say("E para quem nunca viu o sistema, um tour guiado.", "And for anyone new to the system, a guided tour.", ""); await click(".chip.tour"); await wait(2000);
+for (let i = 0; i < 4; i++) { await click("#tour-pop [data-a=next]"); await wait(i === 0 ? 1200 : 1350); if (i === 1) await say("Ele explica cada parte: produção, paradas, perdas.", "It explains each part: production, stops, losses."); }
 await wait(900); await click("#tour-pop [data-a=end]"); await wait(400);
 
 // 6. Close
