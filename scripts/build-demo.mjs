@@ -67,8 +67,8 @@ await mcp("trace_material", { lot_code: lot }); await mcp("search_procedures", {
 const feed = { look: await seen() };
 const beyond = spc.violations.filter((v) => v.rule === "BEYOND_3_SIGMA");
 const reason = `Outer diameter beyond the upper control limit at ${beyond.map((v) => v.at.slice(11, 16)).join(" and ")} UTC (${beyond.map((v) => "+" + v.deviation_mm).join(" and ")} mm, spec ±${spc.usl_mm} mm). Inspect the lot before it ships.`;
-const propose = async () => (await mcp("propose_lot_hold", { lot_code: lot, reason })).change_id;
 const must = (ok, what) => { if (!ok) throw new Error(what); };
+const propose = async () => { const r = await mcp("propose_lot_hold", { lot_code: lot, reason }); must(r.change_id, `the hold was not accepted (${r.error_code}): start from a fresh stack`); return r.change_id; };
 
 const stages = {};
 skip = await propose();
