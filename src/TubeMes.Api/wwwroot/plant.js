@@ -128,6 +128,8 @@ const LOOK = [
   [/\/changes\/lot-hold$/, "lot", "AI proposes a quality hold"], [/\/changes\/downtime-reason$/, "WELD-01", "AI proposes a stop reason"], [/\/apply$/, "lot", "AI applies the approved change"],
   [/\/(machines|timeline|downtime.*|oee|shift-report)$/, null, "AI is checking the machines"],
 ];
+// On a narrow screen the drawing scrolls sideways: bring the point being talked about into view.
+window.panPlant = (x) => { const p = $("plant"), s = p.scrollWidth / 1330; if (p.scrollWidth > p.clientWidth + 4) p.scrollTo({ left: x * s - p.clientWidth / 2, behavior: "smooth" }); };
 let aiText = "", aiQueue = [], aiBusy = false, aiSeq = null, aiIdle;
 function look(where, text, refused = false) {
   const [x, y, tx, ty] = SPOT[where], dx = tx - x, dy = ty - y, d = Math.hypot(dx, dy) || 1;
@@ -135,9 +137,11 @@ function look(where, text, refused = false) {
   $("p-iris").style.transform = `translate(${(dx / d) * 8}px,${(dy / d) * 8}px)`;
   $("p-beam").setAttribute("d", `M0 0L${dx - (dy / d) * 26} ${dy + (dx / d) * 26}L${dx + (dy / d) * 26} ${dy - (dx / d) * 26}z`);
   $("p-eye").classList.toggle("refused", refused);
+  panPlant(where === "coil" ? 190 : (x + tx) / 2);
   aiText = text; note(text, refused ? "bad" : "ai");
 }
-function rest() { aiText = ""; if (pending) look("lot", "AI proposal waiting for a person"); else $("p-eye").classList.remove("show"); paint(); }
+let waiting = null; // pan to a waiting proposal once, not at every refresh
+function rest() { aiText = ""; if (pending) { if (waiting !== pending.change_id || !$("p-eye").classList.contains("show")) { waiting = pending.change_id; look("lot", "AI proposal waiting for a person"); } else { aiText = "AI proposal waiting for a person"; note(aiText, "ai"); $("p-eye").classList.remove("refused"); } } else $("p-eye").classList.remove("show"); paint(); }
 async function drain() {
   if (aiBusy) return;
   aiBusy = true; clearTimeout(aiIdle);

@@ -4,6 +4,15 @@
 > tested locally (the demo mode also has an integration test). The cloud commands below have **not** been run by the
 > author of these files; check them against your subscription before use. They create resources that cost money.
 
+## The free option: a static demo on GitHub Pages
+
+The [`demo`](../.github/workflows/demo.yml) workflow starts the stack, records every answer the dashboard needs and publishes the result as a static site. There is no server, no database, no key and no AI model behind it, so it costs nothing and cannot be abused. Visitors follow the story in Portuguese or English and make the decision themselves: approve or reject.
+
+1. Once: **Settings > Pages > Source: GitHub Actions**.
+2. **Actions > demo > Run workflow**. The address is shown in the run (`https://<owner>.github.io/<repository>/`).
+
+To see it locally on a fresh stack: `node scripts/build-demo.mjs`, then serve `_site/` with any static server. The recorder and the player are [`scripts/build-demo.mjs`](../scripts/build-demo.mjs) and [`demo/demo.js`](../demo/demo.js). The rest of this page is about hosting the real API instead.
+
 ## What runs in the cloud
 
 For a public demo you only need the **dashboard + MES API** and a PostgreSQL database:
